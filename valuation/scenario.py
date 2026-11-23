@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
 
+from core.provider import HS300, recent_period_ends
 from valuation.assumptions import (
     CompanyFundamentals,
     DerivedInputs,
@@ -18,7 +20,15 @@ from valuation.assumptions import (
     derive_scenarios,
     select_template,
 )
-from valuation.data import ValuationData, load_valuation_inputs
+from valuation.data import (
+    BETA_LOOKBACK_DAYS,
+    LOOKBACK_QUARTERS,
+    ValuationData,
+    all_industry_stats,
+    company_fundamentals,
+    load_valuation_inputs,
+    visible_frame,
+)
 from valuation.discount import cost_of_equity, estimate_beta
 from valuation.fallbacks import (
     STATUS_APPROVED,
@@ -29,14 +39,19 @@ from valuation.fallbacks import (
     format_quantity,
 )
 from valuation.model import (
+    DcfInputs,
     DcfResult,
     ImpliedGrowth,
     dcf_value,
+    fade_path,
     growth_path,
     reverse_dcf,
     sensitivity_grid,
+    value_operating,
+    value_rim,
 )
 
+logger = logging.getLogger(__name__)
 SCENARIO_NAMES = {"bear": "熊市", "base": "基准", "bull": "牛市"}
 DEFAULT_BETA = 1.0
 
@@ -84,10 +99,34 @@ class ValuationReport:
 
 def value_derived(inputs: DerivedInputs) -> ScenarioOutcome:
     """关键输入未齐时不调用折现引擎，每股价值留空。"""
+    if inputs.template == "fcff":
+        model_inputs = inputs.to_operating()
+        if model_inputs is None:
+            return ScenarioOutcome(inputs=inputs, result=None)
+        result = value_operating(model_inputs)
+        if result.terminal_warning and "不一致" in result.terminal_warning:
+            return ScenarioOutcome(inputs=inputs, result=None)
+        return ScenarioOutcome(inputs=inputs, result=result)
+    if inputs.template == "rim":
+        model_inputs = inputs.to_rim()
+        if model_inputs is None:
+            return ScenarioOutcome(inputs=inputs, result=None)
+        return ScenarioOutcome(inputs=inputs, result=value_rim(model_inputs))
     model_inputs = inputs.to_dcf()
     if model_inputs is None:
         return ScenarioOutcome(inputs=inputs, result=None)
     return ScenarioOutcome(inputs=inputs, result=dcf_value(model_inputs))
+
+
+@dataclass(frozen=True)
+class BatchSummary:
+    asof: pd.Timestamp
+    total: int
+    succeeded: int
+    failed: tuple[tuple[str, str], ...]
+    templates: dict[str, int]
+    valued: dict[str, int]
+    missing: dict[str, int]
 
 
 def run_valuation(
@@ -102,7 +141,118 @@ def run_valuation(
     config = config or ValuationConfig()
     asof = pd.Timestamp(asof).normalize()
     data: ValuationData = load_valuation_inputs(provider, ts_code, asof)
+    return _assemble_report(ts_code, asof, data, config, estimates, approvals_path)
 
+
+def run_all_valuations(
+    provider,
+    asof: pd.Timestamp,
+    out_root: str | Path = "data/research",
+    config: ValuationConfig | None = None,
+    estimates: EstimatesProvider | None = None,
+    approvals_path: str | Path | None = None,
+) -> BatchSummary:
+    """用全市场报告期与按日全市场行情批量估值并写盘。"""
+    config = config or ValuationConfig()
+    asof = pd.Timestamp(asof).normalize()
+    root = Path(out_root)
+    periods = recent_period_ends(asof, n=LOOKBACK_QUARTERS)
+    income_visible = visible_frame(provider.get_income_statements(periods), asof)
+    cashflow_visible = visible_frame(provider.get_cash_flows(periods), asof)
+    get_balance = getattr(provider, "get_balance_sheets", None)
+    balance_visible = None if get_balance is None else visible_frame(get_balance(periods), asof)
+    instruments = provider.get_instruments(asof)
+    daily_basic = provider.get_daily_basic(asof)
+    beta_start = asof - pd.Timedelta(days=BETA_LOOKBACK_DAYS)
+    index_daily = provider.get_index_daily(HS300, beta_start, asof)
+    stock_ohlc = provider.get_ohlc(beta_start, asof) if hasattr(provider, "get_ohlc") else None
+
+    industries = all_industry_stats(income_visible, instruments, daily_basic)
+    inc_groups = _group_by_code(income_visible)
+    cf_groups = _group_by_code(cashflow_visible)
+    bs_groups = _group_by_code(balance_visible) if balance_visible is not None else {}
+    inst_groups = _group_by_code(instruments)
+    db_groups = _group_by_code(daily_basic)
+    ohlc_groups = _group_by_code(stock_ohlc) if stock_ohlc is not None else {}
+
+    empty_inc = income_visible.iloc[0:0]
+    empty_cf = cashflow_visible.iloc[0:0]
+    empty_bs = balance_visible.iloc[0:0] if balance_visible is not None else None
+    empty_inst = instruments.iloc[0:0]
+    empty_db = daily_basic.iloc[0:0]
+    empty_ohlc = stock_ohlc.iloc[0:0] if stock_ohlc is not None else pd.DataFrame(columns=["ts_code", "trade_date", "close"])
+
+    listed = instruments.loc[instruments["delist_date"].isna() | instruments["delist_date"].gt(asof)]
+    codes = sorted(set(listed["ts_code"].astype(str)))
+
+    templates: dict[str, int] = {}
+    valued = {"bear": 0, "base": 0, "bull": 0}
+    missing = {"bear": 0, "base": 0, "bull": 0}
+    failed: list[tuple[str, str]] = []
+    succeeded = 0
+
+    for index, code in enumerate(codes, start=1):
+        try:
+            fundamentals = company_fundamentals(
+                code,
+                inc_groups.get(code, empty_inc),
+                cf_groups.get(code, empty_cf),
+                inst_groups.get(code, empty_inst),
+                db_groups.get(code, empty_db),
+                None if empty_bs is None else bs_groups.get(code, empty_bs),
+            )
+            industry = industries.get(fundamentals.industry) if fundamentals.industry else None
+            stock_daily = (
+                ohlc_groups.get(code, empty_ohlc)
+                if stock_ohlc is not None
+                else provider.get_stock_ohlc(code, beta_start, asof)
+            )
+            data = ValuationData(
+                fundamentals=fundamentals,
+                industry=industry,
+                stock_daily=stock_daily,
+                index_daily=index_daily,
+            )
+            report = _assemble_report(code, asof, data, config, estimates, approvals_path)
+            write_outputs(report, root / f"valuation_{code.replace('.', '_')}")
+            succeeded += 1
+            templates[report.template] = templates.get(report.template, 0) + 1
+            for name in ("bear", "base", "bull"):
+                if report.scenarios[name].per_share is None:
+                    missing[name] += 1
+                else:
+                    valued[name] += 1
+        except Exception as exc:
+            logger.exception("估值失败 %s", code)
+            failed.append((code, f"{type(exc).__name__}: {exc}"))
+        if index % 500 == 0 or index == len(codes):
+            logger.info("批量估值进度 %s/%s（成功 %s，失败 %s）", index, len(codes), succeeded, len(failed))
+
+    return BatchSummary(
+        asof=asof,
+        total=len(codes),
+        succeeded=succeeded,
+        failed=tuple(failed),
+        templates=templates,
+        valued=valued,
+        missing=missing,
+    )
+
+
+def _group_by_code(frame: pd.DataFrame | None) -> dict[str, pd.DataFrame]:
+    if frame is None or frame.empty or "ts_code" not in frame.columns:
+        return {}
+    return {str(code): group for code, group in frame.groupby(frame["ts_code"].astype(str), sort=False)}
+
+
+def _assemble_report(
+    ts_code: str,
+    asof: pd.Timestamp,
+    data: ValuationData,
+    config: ValuationConfig,
+    estimates: EstimatesProvider | None,
+    approvals_path: str | Path | None,
+) -> ValuationReport:
     beta = estimate_beta(data.stock_daily, data.index_daily)
     if beta is None:
         beta = DEFAULT_BETA
@@ -121,9 +271,9 @@ def run_valuation(
     scenarios = {name: value_derived(scenario_inputs) for name, scenario_inputs in drafted.items()}
 
     price = data.fundamentals.price
-    base_model = base.to_dcf()
-    implied = reverse_dcf(base_model, price) if base_model is not None and price else None
-    sensitivity = sensitivity_grid(base_model) if base_model is not None else pd.DataFrame()
+    base_model = base.to_operating() or base.to_dcf()
+    implied = reverse_dcf(base_model, price) if isinstance(base_model, DcfInputs) and price else None
+    sensitivity = sensitivity_grid(base_model) if isinstance(base_model, DcfInputs) else pd.DataFrame()
     return ValuationReport(
         ts_code=str(ts_code),
         asof=asof,
@@ -191,10 +341,9 @@ def render_report(report: ValuationReport) -> str:
             "无风险利率、股权风险溢价和 6%–15% 夹取是宏观预设。"
         ),
         (
-            f"- 股权再投资率 {_fmt_pct(fundamentals.equity_reinvestment_rate)}，"
-            f"配对 ROE {_fmt_pct(fundamentals.roe_for_growth)}，"
-            f"历史 ROE 中位数 {_fmt_pct(fundamentals.roe_median)}。"
-            "起始增速 = 股权再投资率 × ROE。"
+            f"- 净经营资产 {_fmt_yi(fundamentals.noa)}，超额现金 {_fmt_yi(fundamentals.excess_cash)}，"
+            f"有息负债 {_fmt_yi(fundamentals.interest_debt)}，销售资本比 {_fmt(fundamentals.sales_to_capital)}。"
+            "起始增速是近五年收入增速的中位数，并向永续增速指数衰减。"
         ),
         "",
         "熊市、牛市的折现率点差（+1.5 / −1 个百分点）和永续增速点差是情景设计，不是财报估计。",
@@ -342,15 +491,14 @@ def _assumptions_json(report: ValuationReport) -> str:
         "status": "incomplete" if report.scenarios["base"].per_share is None else "complete",
         "approvals_path": report.approvals_path,
         "formulas": {
-            "growth_start": "股权再投资率 × ROE",
-            "equity_reinvestment_rate": "（净资本开支 + 运营资本变动 − 净债务发行）/ 归母净利",
-            "roe": "归母净利 / 平均归属母公司股东权益",
-            "margin_start": "TTM 归母净利 / TTM 收入",
-            "margin_terminal": "min(TTM 净利率, 近 5 年合计净利率)",
-            "cash_conversion": "近 5 个盈利年度 (经营现金流 − 资本开支) / 归母净利 的中位数",
-            "stable_roe": "历史年度 ROE 的中位数",
-            "stable_cash_conversion": "1 − 永续增速 / ROE_stable，再夹到 [0, 1]",
-            "discount_rate": "rf + β × ERP，再夹到 6%–15%",
+            "growth_start": "近五年收入增速中位数，上限 30%，按每年 38% 向永续增速衰减",
+            "noa": "归母净资产 + 少数股东权益 + 有息负债 − 超额现金",
+            "excess_cash": "max(0, 货币资金 + 交易性金融资产 − 2% × 收入)",
+            "fcff": "税后经营利润 − 净经营资产增量",
+            "terminal_value": "终值增量资本回报率等于折现率",
+            "equity_bridge": "经营价值 + 超额现金 − 有息负债 − 少数股东权益",
+            "rim": "归母净资产 + 超额收益现值",
+            "discount_rate": "rf + β × ERP，情景点差加减后再夹到 6%–15%",
             "perpetuity_growth": "2.5%，且低于折现率 1 个百分点",
         },
         "fundamentals": {
@@ -379,6 +527,15 @@ def _assumptions_json(report: ValuationReport) -> str:
             "margin_low": fundamentals.margin_low,
             "margin_high": fundamentals.margin_high,
             "margin_samples": fundamentals.margin_samples,
+            "noa": fundamentals.noa,
+            "excess_cash": fundamentals.excess_cash,
+            "interest_debt": fundamentals.interest_debt,
+            "minority_interest": fundamentals.minority_interest,
+            "nopat_margin": fundamentals.nopat_margin,
+            "sales_to_capital": fundamentals.sales_to_capital,
+            "book_equity": fundamentals.book_equity,
+            "revenue_growth_median": fundamentals.revenue_growth_median,
+            "roe_latest": fundamentals.roe_latest,
         },
         "fallbacks": [item.to_dict() for item in report.fallbacks],
         "discount": {
@@ -452,7 +609,10 @@ def _as_result(item: object) -> DcfResult | None:
 def _average(inputs: DerivedInputs) -> float | None:
     if inputs.growth_start is None:
         return None
-    path = growth_path(inputs.growth_start, inputs.growth_terminal, inputs.forecast_years)
+    if inputs.template in {"fcff", "rim"}:
+        path = fade_path(inputs.growth_start, inputs.perpetuity_growth, inputs.forecast_years)
+    else:
+        path = growth_path(inputs.growth_start, inputs.growth_terminal, inputs.forecast_years)
     return float(sum(path) / len(path))
 
 

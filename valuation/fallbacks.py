@@ -46,6 +46,11 @@ FIELD_LABELS = {
     "bull_growth_start": "牛市起始增速",
     "bear_margin_terminal": "熊市终值净利率",
     "bull_margin_terminal": "牛市终值净利率",
+    "noa": "净经营资产",
+    "sales_to_capital": "销售资本比",
+    "excess_cash": "超额现金",
+    "interest_debt": "有息负债",
+    "minority_interest": "少数股东权益",
 }
 
 

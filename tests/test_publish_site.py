@@ -281,6 +281,7 @@ def test_calculation_process_shows_published_value_and_tolerates_gaps(tmp_path):
 
 
 def test_pending_fallback_says_uncalculable_and_skips_the_value_curve():
+    """计算过程在待审时仍写无法计算。价值图改按情景表里的每股价值画，不再因待审整表留空。"""
     module = _chart_module()
     assumptions = {
         "name": "神州数码",
@@ -309,13 +310,119 @@ def test_pending_fallback_says_uncalculable_and_skips_the_value_curve():
     assert "待审" in text or "审核" in text
     assert "fallback_approvals.json" in text
     assert "4.86" not in text
-    assert module.value_frame(scenarios, assumptions).empty
+    framed = module.value_frame(scenarios, assumptions)
+    assert list(framed["情景"]) == ["熊市", "基准", "牛市"]
+    assert framed["每股价值"].tolist() == pytest.approx([1.0, 4.86, 8.0])
     assert module.revenue_frame(forecast, assumptions).empty
     assert not module.value_frame(scenarios).empty
 
 
+def test_pending_base_charts_bear_and_bull_and_leaves_base_blank():
+    """基准起始增速待审时，每股价值留空。熊市和牛市仍用情景表里的数，建议兜底不进图。
+
+    待审形态用合成数据测，不再断言某只股票的基准为空：全市场重跑后贵州茅台
+    600519.SH_20261110 三个情景都已算出，基准不再待审。已发布快照只按情景表
+    原样核对，不写死任何一只股票的旧数字。
+    """
+    module = _chart_module()
+    price = 100.0
+    proposed = 0.99
+    assumptions = {
+        "name": "合成待审公司",
+        "ts_code": "000000.SZ",
+        "asof": "20261110",
+        "template": "fcfe",
+        "fundamentals": {"price": price},
+        "fallbacks": [
+            {
+                "field": "growth_start",
+                "reason": "起始增速待审",
+                "proposed": proposed,
+                "status": "pending_review",
+                "computed": 0.05,
+            }
+        ],
+    }
+    scenarios = pd.DataFrame(
+        {
+            "scenario": ["bear", "base", "bull"],
+            "per_share": [10.0, None, 30.0],
+            "growth_start": [0.01, None, 0.03],
+        }
+    )
+    assert module.has_pending_fallback(assumptions)
+
+    values = module.value_frame(scenarios, assumptions)
+    assert list(values["情景"]) == ["熊市", "牛市"]
+    panels = module.scenario_value_panels(scenarios, assumptions)
+    assert list(panels["情景"]) == ["熊市", "基准", "牛市"]
+    assert list(panels.columns) == ["情景", "每股价值", "现价", "起始增速"]
+    price = assumptions["fundamentals"]["price"]
+    assert panels["现价"].tolist() == pytest.approx([price, price, price])
+    for name, label in (("bear", "熊市"), ("base", "基准"), ("bull", "牛市")):
+        raw_value = scenarios.loc[scenarios["scenario"].astype(str).eq(name), "per_share"].iloc[0]
+        raw_growth = scenarios.loc[scenarios["scenario"].astype(str).eq(name), "growth_start"].iloc[0]
+        got_value = panels.loc[panels["情景"].eq(label), "每股价值"].iloc[0]
+        got_growth = panels.loc[panels["情景"].eq(label), "起始增速"].iloc[0]
+        if pd.isna(raw_value):
+            assert pd.isna(got_value)
+            assert module.scenario_value_chart_frame(label, got_value).empty
+            assert module.scenario_value_chart_frame(label, got_value, price).empty
+            assert module.scenario_value_chart_spec(module.scenario_value_chart_frame(label, got_value, price)) == {}
+        else:
+            assert got_value == pytest.approx(float(raw_value))
+            no_price_frame = module.scenario_value_chart_frame(label, got_value)
+            assert no_price_frame["每股价值"].iloc[0] == pytest.approx(float(raw_value))
+            chart_frame = module.scenario_value_chart_frame(label, got_value, price)
+            assert list(chart_frame.columns) == ["情景", "每股价值", "现价"]
+            assert len(chart_frame) == 1
+            assert chart_frame["情景"].iloc[0] == label
+            assert chart_frame["每股价值"].dtype.kind == "f"
+            assert chart_frame["现价"].dtype.kind == "f"
+            assert chart_frame["每股价值"].iloc[0] == pytest.approx(float(raw_value))
+            assert chart_frame["现价"].iloc[0] == pytest.approx(float(price))
+            spec = module.scenario_value_chart_spec(chart_frame)
+            assert "data" not in spec
+            assert "datasets" not in spec
+            assert spec["resolve"] == {"scale": {"y": "shared"}}
+            assert [layer["mark"]["type"] for layer in spec["layer"]] == ["bar", "rule"]
+            for layer in spec["layer"]:
+                assert layer["data"]["values"] == [
+                    {"情景": label, "每股价值": pytest.approx(float(raw_value)), "现价": pytest.approx(float(price))}
+                ]
+            assert spec["layer"][0]["encoding"]["y"]["field"] == "每股价值"
+            assert spec["layer"][1]["encoding"]["y"]["field"] == "现价"
+            no_price_spec = module.scenario_value_chart_spec(no_price_frame)
+            assert [layer["mark"]["type"] for layer in no_price_spec["layer"]] == ["bar"]
+        if pd.isna(raw_growth):
+            assert pd.isna(got_growth)
+        else:
+            assert got_growth == pytest.approx(float(raw_growth))
+            assert got_growth != pytest.approx(float(proposed))
+
+    # 当前已发布的贵州茅台三情景齐全：只与情景表原样核对，不写死具体数值。
+    complete_dir = ROOT / "web" / "valuations" / "600519.SH_20261110"
+    complete_assumptions = json.loads((complete_dir / "assumptions.json").read_text(encoding="utf-8"))
+    complete_scenarios = pd.read_parquet(complete_dir / "scenarios.parquet")
+    assert not module.has_pending_fallback(complete_assumptions)
+    complete = module.scenario_value_panels(complete_scenarios, complete_assumptions)
+    assert list(complete["情景"]) == ["熊市", "基准", "牛市"]
+    assert complete["每股价值"].notna().all()
+    assert complete["起始增速"].notna().all()
+    for name, label in (("bear", "熊市"), ("base", "基准"), ("bull", "牛市")):
+        raw = complete_scenarios.loc[complete_scenarios["scenario"].astype(str).eq(name), "per_share"].iloc[0]
+        got = complete.loc[complete["情景"].eq(label), "每股价值"].iloc[0]
+        assert got == pytest.approx(float(raw))
+    assert list(module.value_frame(complete_scenarios, complete_assumptions)["情景"]) == ["熊市", "基准", "牛市"]
+
+
 def test_published_runs_and_missing_values_do_not_raise_typeerror():
-    """旧 Gordon 产物、已审核的神州数码，以及每股价值为空的待审兜底，打开时都不能抛 TypeError。"""
+    """仍缺基准的已发布快照、三情景齐全的已发布快照、每股价值全空的待审兜底，打开时都不能抛 TypeError。
+
+    旧快照 600900.SH_20261116 / 000034.SZ_20261116 已被 asof=20261110 全市场
+    覆盖，不再写死旧目录与旧数字。已发布部分只与当前情景表原样核对（三情景
+    齐全、待审时基准留空、现值/敏感性不崩）；带具体百分比的完整路径用合成数据测。
+    """
     module = _chart_module()
     root = ROOT / "web" / "valuations"
 
@@ -334,35 +441,100 @@ def test_published_runs_and_missing_values_do_not_raise_typeerror():
             self.assumptions = assumptions
             self.scenarios = scenarios
 
-    old_assumptions, old_scenarios, old_forecast, old_sensitivity = load("600900.SH_20261116")
-    old_values = module.value_frame(old_scenarios, old_assumptions)
-    assert list(old_values["情景"]) == ["熊市", "基准", "牛市"]
-    assert old_values["每股价值"].tolist() == pytest.approx([6.220043396495222, 36.260516116450574, 58.509602724758615])
-    old_text = module.calculation_process(old_assumptions, old_forecast, old_scenarios)
-    assert "长江电力" in old_text
-    assert "无法计算" not in old_text
-    assert not module.present_value_frame(old_scenarios, old_assumptions).empty
-    assert not module.sensitivity_frame(old_sensitivity, old_assumptions).empty
+    def raw_per_share(scenarios, name):
+        return scenarios.loc[scenarios["scenario"].astype(str).eq(name), "per_share"].iloc[0]
 
-    new_assumptions, new_scenarios, new_forecast, new_sensitivity = load("000034.SZ_20261116")
+    # 仍缺基准的已发布快照（当前为万科A）：基准留空，其余格只按情景表原样核对。
+    old_assumptions, old_scenarios, old_forecast, old_sensitivity = load("000002.SZ_20261110")
+    assert module.has_pending_fallback(old_assumptions)
+    assert pd.isna(raw_per_share(old_scenarios, "base"))
+    old_values = module.value_frame(old_scenarios, old_assumptions)
+    kept = [
+        (label, float(raw_per_share(old_scenarios, name)))
+        for name, label in (("bear", "熊市"), ("base", "基准"), ("bull", "牛市"))
+        if pd.notna(raw_per_share(old_scenarios, name))
+    ]
+    assert list(old_values["情景"]) == [label for label, _ in kept]
+    assert old_values["每股价值"].tolist() == pytest.approx([value for _, value in kept])
+    old_panels = module.scenario_value_panels(old_scenarios, old_assumptions)
+    assert pd.isna(old_panels.loc[old_panels["情景"].eq("基准"), "每股价值"].iloc[0])
+    old_text = module.calculation_process(old_assumptions, old_forecast, old_scenarios)
+    assert str(old_assumptions["name"]) in old_text
+    assert module.present_value_frame(old_scenarios, old_assumptions).empty
+    assert module.sensitivity_frame(old_sensitivity, old_assumptions).empty
+
+    # 三情景齐全的已发布快照（当前为贵州茅台）：数值只与情景表原样核对。
+    new_assumptions, new_scenarios, new_forecast, new_sensitivity = load("600519.SH_20261110")
+    assert not module.has_pending_fallback(new_assumptions)
     new_values = module.value_frame(new_scenarios, new_assumptions)
     assert list(new_values["情景"]) == ["熊市", "基准", "牛市"]
-    assert new_values["每股价值"].tolist() == pytest.approx([-0.12521392045880603, 1.1660340016953978, 12.870292388249931])
+    assert new_values["每股价值"].tolist() == pytest.approx(
+        [float(raw_per_share(new_scenarios, name)) for name in ("bear", "base", "bull")]
+    )
     new_text = module.calculation_process(new_assumptions, new_forecast, new_scenarios)
-    assert "神州数码" in new_text
-    assert "247%" in new_text
-    assert "已审核兜底" in new_text
+    assert str(new_assumptions["name"]) in new_text
     assert "无法计算" not in new_text
     assert not module.present_value_frame(new_scenarios, new_assumptions).empty
-    assert not module.sensitivity_frame(new_sensitivity, new_assumptions).empty
+    # 当前 fcff 快照的敏感性表可以为空表，只要求不抛 TypeError。
+    module.sensitivity_frame(new_sensitivity, new_assumptions)
 
     ranking = module.chain_valuation_ranking(
         [
-            _Run("600900.SH", "20261116", old_assumptions, old_scenarios),
-            _Run("000034.SZ", "20261116", new_assumptions, new_scenarios),
+            _Run(str(old_assumptions["ts_code"]), str(old_assumptions["asof"]), old_assumptions, old_scenarios),
+            _Run(str(new_assumptions["ts_code"]), str(new_assumptions["asof"]), new_assumptions, new_scenarios),
         ]
     )
-    assert set(ranking["代码"]) == {"600900.SH", "000034.SZ"}
+    assert set(ranking["代码"]) == {str(new_assumptions["ts_code"])}
+
+    # 合成完整路径：三情景齐全且兜底已审核时，现值/敏感性不空，计算过程报估值机会。
+    complete_assumptions = {
+        "name": "合成齐全公司",
+        "ts_code": "000001.SZ",
+        "asof": "20261110",
+        "template": "fcfe",
+        "fundamentals": {"price": 100.0, "revenue_ttm": 1.0e11, "fcf_ttm": 8.0e9, "fcf_conversion": 0.8, "shares": 1.0e9},
+        "discount": {"beta": 1.0, "risk_free": 0.018, "equity_risk_premium": 0.055, "cost_of_equity": 0.073},
+        "fallbacks": [{"field": "cash_conversion", "status": "approved", "proposed": 0.8, "computed": 0.8}],
+        "scenarios": {"base": {"average_growth": 0.05}},
+        "implied_growth": {"average_growth": 0.06},
+    }
+    complete_scenarios = pd.DataFrame(
+        {
+            "scenario": ["bear", "base", "bull"],
+            "per_share": [80.0, 120.0, 150.0],
+            "pv_explicit": [4.0e10, 5.0e10, 6.0e10],
+            "pv_terminal": [4.0e10, 7.0e10, 9.0e10],
+            "growth_start": [0.01, 0.05, 0.08],
+            "discount_rate": [0.09, 0.073, 0.06],
+            "margin_start": [0.1, 0.1, 0.1],
+            "margin_terminal": [0.1, 0.1, 0.1],
+            "cash_conversion": [0.8, 0.8, 0.8],
+            "perpetuity_growth": [0.015, 0.025, 0.03],
+            "terminal_method": ["gordon", "gordon", "gordon"],
+        }
+    )
+    complete_forecast = pd.DataFrame(
+        {
+            "scenario": ["base"],
+            "year": [1],
+            "growth": [0.05],
+            "revenue": [1.05e11],
+            "margin": [0.1],
+            "net_income": [1.05e10],
+            "fcfe": [8.4e9],
+        }
+    )
+    complete_sensitivity = pd.DataFrame({"0.05": [120.0]}, index=pd.Index([0.073], name="discount_rate"))
+    complete_values = module.value_frame(complete_scenarios, complete_assumptions)
+    assert list(complete_values["情景"]) == ["熊市", "基准", "牛市"]
+    assert complete_values["每股价值"].tolist() == pytest.approx([80.0, 120.0, 150.0])
+    complete_text = module.calculation_process(complete_assumptions, complete_forecast, complete_scenarios)
+    assert "合成齐全公司" in complete_text
+    assert "+20.0%" in complete_text
+    assert "已审核兜底" in complete_text
+    assert "无法计算" not in complete_text
+    assert not module.present_value_frame(complete_scenarios, complete_assumptions).empty
+    assert not module.sensitivity_frame(complete_sensitivity, complete_assumptions).empty
 
     # 缺失状态如果是 pd.NA，`status or "pending_review"` 会 TypeError: boolean value of NA is ambiguous。
     pending = {
@@ -396,6 +568,10 @@ def test_published_runs_and_missing_values_do_not_raise_typeerror():
         }
     )
     assert module.value_frame(null_per_share, pending).empty
+    blank = module.scenario_value_panels(null_per_share, pending)
+    assert list(blank["情景"]) == ["熊市", "基准", "牛市"]
+    assert blank["每股价值"].isna().all()
+    assert module.scenario_value_chart_frame("基准", None).empty
     assert "无法计算" in module.skipped_value_note(pending)
     pending_text = module.calculation_process(pending, pd.DataFrame(), null_per_share)
     assert "无法计算" in pending_text

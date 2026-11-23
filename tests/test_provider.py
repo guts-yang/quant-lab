@@ -9,6 +9,7 @@ from core.pit import latest_visible
 from core.provider import (
     annual_indicators,
     normalize_balance_sheet,
+    normalize_cash_flow,
     normalize_daily_basic,
     normalize_dividends,
     normalize_factor_indicator,
@@ -40,7 +41,83 @@ def test_balance_sheet_uses_actual_announcement_and_parent_equity():
     assert out.loc[0, "equity"] == 10
     assert out.loc[0, "report_type"] == "1"
     assert out.loc[0, "comp_type"] == "2"
+
+
+def test_interest_debt_sums_disclosed_components_and_ignores_blanks():
+    raw = pd.DataFrame(
+        {
+            "ts_code": ["600519.SH"],
+            "ann_date": ["20250417"],
+            "f_ann_date": ["20250417"],
+            "end_date": ["20241231"],
+            "total_hldr_eqy_exc_min_int": [100.0],
+            "money_cap": [20.0],
+            "trad_asset": [None],
+            "st_borr": [None],
+            "lt_borr": [3.0],
+            "bond_payable": [None],
+            "non_cur_liab_due_1y": [1.0],
+            "minority_int": [None],
+            "report_type": [1],
+            "comp_type": [1],
+        }
+    )
+    out = normalize_balance_sheet(raw)
+    assert out.loc[0, "interest_debt"] == pytest.approx(4.0)
+    assert out.loc[0, "cash"] == pytest.approx(20.0)
+    assert pd.isna(out.loc[0, "minority_interest"])
     assert latest_visible(out, "2024-06-01", allowed_report_types={"1", "5"}).empty
+
+
+def test_cash_flow_keeps_reinvestment_inputs():
+    raw = pd.DataFrame(
+        {
+            "ts_code": ["600941.SH"],
+            "ann_date": ["20260428"],
+            "f_ann_date": ["20260428"],
+            "end_date": ["20251231"],
+            "report_type": ["1"],
+            "comp_type": ["1"],
+            "n_cashflow_act": [100.0],
+            "c_pay_acq_const_fiolta": [40.0],
+            "depr_fa_coga_dpba": [12.0],
+            "n_recp_disp_fiolta": [2.0],
+            "c_recp_borrow": [8.0],
+            "proc_issue_bonds": [None],
+            "c_prepay_amt_borr": [3.0],
+            "decr_inventories": [1.0],
+            "decr_oper_payable": [4.0],
+            "incr_oper_payable": [2.0],
+        }
+    )
+    out = normalize_cash_flow(raw)
+    assert out.loc[0, "capex"] == 40
+    assert out.loc[0, "depreciation"] == 12
+    assert out.loc[0, "disposal"] == 2
+    assert out.loc[0, "debt_issued"] == 8
+    assert out.loc[0, "debt_repaid"] == 3
+    assert out.loc[0, "delta_nwc"] == -7
+
+
+def test_cash_flow_leaves_incomplete_reinvestment_blank():
+    raw = pd.DataFrame(
+        {
+            "ts_code": ["600941.SH"],
+            "ann_date": ["20260428"],
+            "end_date": ["20251231"],
+            "n_cashflow_act": [100.0],
+            "c_pay_acq_const_fiolta": [40.0],
+            "decr_inventories": [1.0],
+            "decr_oper_payable": [None],
+            "incr_oper_payable": [2.0],
+            "c_recp_borrow": [None],
+            "proc_issue_bonds": [None],
+        }
+    )
+    out = normalize_cash_flow(raw)
+    assert pd.isna(out.loc[0, "delta_nwc"])
+    assert pd.isna(out.loc[0, "debt_issued"])
+    assert pd.isna(out.loc[0, "depreciation"])
 
 
 def test_annual_indicators_drop_interim_reports():

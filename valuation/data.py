@@ -15,6 +15,7 @@ from core.pit import visible_history
 from core.provider import HS300, recent_period_ends
 from factors.fundamental.common import CONSOLIDATED_REPORTS, shift_quarter_end
 from valuation.assumptions import (
+    OPERATING_CASH_RATIO,
     SCENARIO_MIN_SAMPLES,
     CompanyFundamentals,
     IndustryStats,
@@ -169,8 +170,13 @@ def company_fundamentals(
         else:
             roe_for_growth = paired
             roe_reason = None
-    growth_low, growth_high, growth_samples = _growth_band(revenue_annual)
+    growth_p25, growth_median, growth_p75, growth_samples = _growth_distribution(revenue_annual)
     margin_low, margin_high, margin_samples = _margin_band(income_annual, revenue_annual)
+    noa, excess_cash, interest_debt, minority_interest, sales_to_capital = _capital_snapshot(
+        balance_visible, code, revenue_annual
+    )
+    book_equity = _latest_annual(_annual_for_code(balance_visible, code, "equity")) if balance_visible is not None else None
+    roe_latest = roes[max(roes)] if roes else None
     return CompanyFundamentals(
         ts_code=code,
         industry=industry,
@@ -192,12 +198,23 @@ def company_fundamentals(
         roe_for_growth=roe_for_growth,
         roe_median=roe_median,
         roe_reason=roe_reason,
-        revenue_growth_low=growth_low,
-        revenue_growth_high=growth_high,
+        revenue_growth_low=growth_p25,
+        revenue_growth_high=growth_p75,
         revenue_growth_samples=growth_samples,
         margin_low=margin_low,
         margin_high=margin_high,
         margin_samples=margin_samples,
+        noa=noa,
+        excess_cash=excess_cash,
+        interest_debt=interest_debt,
+        minority_interest=minority_interest,
+        nopat_margin=_nopat_margin(income),
+        sales_to_capital=sales_to_capital,
+        book_equity=book_equity,
+        revenue_growth_median=growth_median,
+        revenue_growth_p25=growth_p25,
+        revenue_growth_p75=growth_p75,
+        roe_latest=roe_latest,
     )
 
 
@@ -216,6 +233,45 @@ def industry_stats(
     revenue = ttm_per_code(income_visible, "total_revenue").rename(columns={"ttm": "revenue_ttm"})
     net_income = ttm_per_code(income_visible, "n_income_attr").rename(columns={"ttm": "net_income_ttm"})
     growth = ttm_growth_per_code(income_visible, "total_revenue")
+    return _build_industry_stats(peers, revenue, net_income, growth, daily_basic, str(industry), min_peers=min_peers)
+
+
+def all_industry_stats(
+    income_visible: pd.DataFrame,
+    instruments: pd.DataFrame,
+    daily_basic: pd.DataFrame,
+    *,
+    min_peers: int = 5,
+) -> dict[str, IndustryStats]:
+    """一次算完所有行业的横截面统计，口径与 industry_stats 完全一致。"""
+    if instruments is None or instruments.empty or "industry" not in instruments.columns:
+        return {}
+    revenue = ttm_per_code(income_visible, "total_revenue").rename(columns={"ttm": "revenue_ttm"})
+    net_income = ttm_per_code(income_visible, "n_income_attr").rename(columns={"ttm": "net_income_ttm"})
+    growth = ttm_growth_per_code(income_visible, "total_revenue")
+    listed = _listed_all(instruments)
+    if listed.empty:
+        return {}
+    result: dict[str, IndustryStats] = {}
+    for industry, peers in listed.groupby(listed["industry"].astype(str), sort=False):
+        stats = _build_industry_stats(peers, revenue, net_income, growth, daily_basic, str(industry), min_peers=min_peers)
+        if stats is not None:
+            result[str(industry)] = stats
+    return result
+
+
+def _build_industry_stats(
+    peers: pd.DataFrame,
+    revenue: pd.DataFrame,
+    net_income: pd.DataFrame,
+    growth: pd.DataFrame,
+    daily_basic: pd.DataFrame,
+    industry: str,
+    *,
+    min_peers: int = 5,
+) -> IndustryStats | None:
+    if peers.empty:
+        return None
     market = daily_basic[["ts_code", "total_mv"]].copy()
     market["ts_code"] = market["ts_code"].astype(str)
 
@@ -439,6 +495,101 @@ def _missing_reinvestment_reason(have_capex: bool, have_nwc: bool, have_debt: bo
     )
 
 
+def _growth_distribution(
+    revenue_annual: dict[int, float],
+) -> tuple[float | None, float | None, float | None, int]:
+    """近五年年度收入增速的第 25 分位、中位数和第 75 分位。样本少于 3 个则留空。"""
+    years = sorted(revenue_annual)
+    growths: list[float] = []
+    for earlier, later in zip(years, years[1:]):
+        if later != earlier + 1:
+            continue
+        base = revenue_annual[earlier]
+        if base > 0:
+            growths.append(revenue_annual[later] / base - 1.0)
+    growths = growths[-5:]
+    if len(growths) < SCENARIO_MIN_SAMPLES:
+        return None, None, None, len(growths)
+    series = pd.Series(growths, dtype="float64")
+    return float(series.quantile(0.25)), float(series.median()), float(series.quantile(0.75)), len(growths)
+
+
+def _latest_annual(values: dict[int, float]) -> float | None:
+    if not values:
+        return None
+    return float(values[max(values)])
+
+
+def _nopat_margin(income: pd.DataFrame) -> float | None:
+    """NOPAT = (营业利润 + 财务费用) × (1 − 所得税/利润总额)。缺一块或税率越界就留空。"""
+    operating = _scalar_ttm(income, "operate_profit")
+    finance = _scalar_ttm(income, "fin_exp")
+    tax = _scalar_ttm(income, "income_tax")
+    profit = _scalar_ttm(income, "total_profit")
+    revenue = _scalar_ttm(income, "total_revenue")
+    if None in {operating, finance, tax, profit, revenue} or profit <= 0 or revenue <= 0:
+        return None
+    tax_rate = tax / profit
+    if tax_rate < 0 or tax_rate > 1:
+        return None
+    return (operating + finance) * (1.0 - tax_rate) / revenue
+
+
+def _capital_snapshot(
+    balance: pd.DataFrame | None,
+    code: str,
+    revenue_annual: dict[int, float],
+) -> tuple[float | None, float | None, float | None, float | None, float | None]:
+    """最近一年的净经营资产、超额现金、有息负债、少数股东权益，以及销售资本比。"""
+    if balance is None or "equity" not in balance.columns:
+        return None, None, None, None, None
+    equity = _annual_for_code(balance, code, "equity")
+    if not equity:
+        return None, None, None, None, None
+    debt = _annual_for_code(balance, code, "interest_debt") if "interest_debt" in balance.columns else {}
+    cash = _annual_for_code(balance, code, "cash") if "cash" in balance.columns else {}
+    tradable = _annual_for_code(balance, code, "trad_asset") if "trad_asset" in balance.columns else {}
+    minority = _annual_for_code(balance, code, "minority_interest") if "minority_interest" in balance.columns else {}
+    reported_debt = any(value > 0 for value in debt.values())
+    noa_by_year: dict[int, float] = {}
+    excess_by_year: dict[int, float] = {}
+    debt_by_year: dict[int, float] = {}
+    minority_by_year: dict[int, float] = {}
+    for year, book in equity.items():
+        revenue = revenue_annual.get(year)
+        cash_value = _optional_sum(cash.get(year), tradable.get(year))
+        if revenue is None or cash_value is None:
+            continue
+        if year in debt:
+            debt_value = debt[year]
+        elif reported_debt:
+            continue
+        else:
+            debt_value = 0.0
+        minority_value = minority.get(year, 0.0)
+        excess = max(0.0, cash_value - OPERATING_CASH_RATIO * revenue)
+        noa_by_year[year] = book + minority_value + debt_value - excess
+        excess_by_year[year] = excess
+        debt_by_year[year] = debt_value
+        minority_by_year[year] = minority_value
+    if not noa_by_year:
+        return None, None, None, None, None
+    latest = max(noa_by_year)
+    ratios = [
+        revenue_annual[year] / noa_by_year[year]
+        for year in sorted(noa_by_year)[-5:]
+        if year in revenue_annual and noa_by_year[year] > 0 and revenue_annual[year] > 0
+    ]
+    sales = float(pd.Series(ratios, dtype="float64").median()) if ratios else None
+    return noa_by_year[latest], excess_by_year[latest], debt_by_year[latest], minority_by_year[latest], sales
+
+
+def _optional_sum(left: float | None, right: float | None) -> float | None:
+    if left is None and right is None:
+        return None
+    return float(left or 0.0) + float(right or 0.0)
+
+
 def _growth_band(revenue_annual: dict[int, float]) -> tuple[float | None, float | None, int]:
     years = sorted(revenue_annual)
     growths: list[float] = []
@@ -526,6 +677,17 @@ def _market_snapshot(daily_basic: pd.DataFrame, code: str) -> tuple[float | None
         float(price) if pd.notna(price) else None,
         float(total_mv) if pd.notna(total_mv) else None,
     )
+
+
+def _listed_all(instruments: pd.DataFrame) -> pd.DataFrame:
+    if instruments is None or instruments.empty or "industry" not in instruments.columns:
+        return pd.DataFrame(columns=["ts_code", "industry"])
+    frame = instruments.copy()
+    listed = frame["list_status"].astype("string").eq("L")
+    if "delist_date" in frame.columns:
+        listed &= frame["delist_date"].isna()
+    listed &= frame["industry"].notna()
+    return frame.loc[listed].reset_index(drop=True)
 
 
 def _listed_peers(instruments: pd.DataFrame, industry: str) -> pd.DataFrame:

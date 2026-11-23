@@ -1,21 +1,16 @@
-"""AlphaSpread 式 FCFE 折现现金流引擎。纯函数，不访问网络。
+"""折现估值引擎。纯函数，不访问网络。
 
-公式骨架（N 年预测期）：
-    Rev_t  = Rev_{t-1} × (1 + g_t)，g_t 从 growth_start 线性收敛到 growth_terminal
-    m_t    = margin_start + (margin_terminal − margin_start) × (t-1)/(N-1)，第 1 年等于起点
-    FCFE_t = Rev_t × m_t × cash_conversion
-    TV     = FCFE_{N+1} / (r − g)（Gordon 永续，默认）
-             FCFE_{N+1} = Rev_N × (1+g) × margin_terminal × stable_cash_conversion
-             stable_cash_conversion = 1 − g/ROE_stable（Damodaran 稳定期再投资一致性）
-    V/share = [Σ FCFE_t/(1+r)^t + TV/(1+r)^N] / shares
+当前主路径：
+- 非金融股用销售资本比内生再投资的企业自由现金流，并用剩余经营收益做恒等校验。
+- 银行、保险、证券用账面净资产锚定的剩余收益。
 
-终值默认用 Gordon 永续增长，不用行业中位市销率退出倍数：P/S = P/E × 净利率，
-行业 P/S 隐含行业典型利润率，直接套到利润率差异大的公司会把估值打飞。
-退出倍数法保留作交叉校验（terminal_method="multiple"）。
+`dcf_value` 仍保留旧的「收入 × 净利率 × 固定现金转换率」公式，只给重构前的快照和直接调用。
+新估值不要再走这条路径。
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 
 import pandas as pd
@@ -27,6 +22,9 @@ TERMINAL_METHODS = ("multiple", "gordon")
 # 不再报 140% 这种无意义的隐含增速。
 REVERSE_GROWTH_FLOOR = -0.5
 REVERSE_GROWTH_CAP = 1.0
+FADE_DECAY = 0.62  # 每年保留 62%，对应约 38% 的回归速度
+GROWTH_CAP = 0.30
+IDENTITY_TOLERANCE = 1e-6
 
 
 @dataclass(frozen=True)
@@ -67,6 +65,53 @@ class ImpliedGrowth:
     average_growth: float  # 对应的预测期平均增速
     per_share: float  # 用该增速复算的每股价值，应约等于市价
     converged: bool  # 二分法是否在边界内收敛
+
+
+@dataclass(frozen=True)
+class OperatingInputs:
+    """非金融股：收入和销售资本比决定净经营资产，自由现金流是 NOPAT 减再投资。"""
+
+    revenue_base: float
+    noa_base: float
+    sales_to_capital: float
+    margin_start: float
+    margin_terminal: float
+    growth_start: float
+    perpetuity_growth: float
+    forecast_years: int
+    discount_rate: float
+    excess_cash: float
+    interest_debt: float
+    minority_interest: float
+    shares: float
+
+
+@dataclass(frozen=True)
+class RimInputs:
+    """金融股：价值锚定归母净资产，超额收益按 ROE 与股权成本的差额折现。"""
+
+    book_equity: float
+    roe_start: float
+    roe_terminal: float
+    growth_start: float
+    perpetuity_growth: float
+    forecast_years: int
+    discount_rate: float
+    shares: float
+
+
+def fade_path(start: float, terminal: float, years: int, decay: float = FADE_DECAY) -> list[float]:
+    """第 1 年等于起点，之后按 decay 向终值指数衰减。"""
+    if years < 1:
+        raise ValueError("forecast_years 至少为 1")
+    return [float(terminal + (start - terminal) * (decay ** (step))) for step in range(years)]
+
+
+def cap_growth(growth: float | None, cap: float = GROWTH_CAP) -> float | None:
+    """单年极值不能直接当起始增速。只限制上沿，不把负增速改成 0。"""
+    if growth is None:
+        return None
+    return min(float(cap), float(growth))
 
 
 def growth_path(growth_start: float, growth_terminal: float, years: int) -> list[float]:
@@ -242,6 +287,178 @@ def sensitivity_grid(
     frame = pd.DataFrame.from_dict(rows, orient="index").sort_index()
     frame.index.name = "discount_rate"
     return frame
+
+
+def value_operating(inputs: OperatingInputs) -> DcfResult:
+    """FCFF 与剩余经营收益用同一套预计表。终值增量回报率收到折现率。"""
+    _validate_operating(inputs)
+    growths = fade_path(inputs.growth_start, inputs.perpetuity_growth, inputs.forecast_years)
+    margins = fade_path(inputs.margin_start, inputs.margin_terminal, inputs.forecast_years)
+    rows: list[dict[str, float]] = []
+    revenue = float(inputs.revenue_base)
+    noa = float(inputs.noa_base)
+    pv_fcff = 0.0
+    pv_reoi = 0.0
+    rate = float(inputs.discount_rate)
+    for index, (growth, margin) in enumerate(zip(growths, margins, strict=True), start=1):
+        revenue = revenue * (1.0 + growth)
+        nopat = revenue * margin
+        noa_next = revenue / inputs.sales_to_capital
+        fcff = nopat - (noa_next - noa)
+        reoi = nopat - rate * noa
+        discount_factor = 1.0 / (1.0 + rate) ** index
+        pv_fcff += fcff * discount_factor
+        pv_reoi += reoi * discount_factor
+        rows.append(
+            {
+                "year": index,
+                "growth": growth,
+                "revenue": revenue,
+                "margin": margin,
+                "net_income": nopat,
+                "fcfe": fcff,
+                "discount_factor": discount_factor,
+                "pv_fcfe": fcff * discount_factor,
+                "noa": noa_next,
+            }
+        )
+        noa = noa_next
+    projection = pd.DataFrame(rows)
+    nopat_next = float(projection.iloc[-1]["revenue"]) * (1.0 + inputs.perpetuity_growth) * inputs.margin_terminal
+    # RONIC = r 时，TV = NOPAT_{N+1} / r，增长本身不再另加净现值。
+    terminal = nopat_next / rate
+    discount_n = float(projection["discount_factor"].iloc[-1])
+    enterprise_fcff = pv_fcff + terminal * discount_n
+    enterprise_reoi = float(inputs.noa_base) + pv_reoi + (terminal - noa) * discount_n
+    identity_gap = enterprise_fcff - enterprise_reoi
+    equity = enterprise_fcff + inputs.excess_cash - inputs.interest_debt - inputs.minority_interest
+    per_share = equity / inputs.shares
+    weight = (terminal * discount_n) / equity if equity else 0.0
+    warning = None
+    if not math.isfinite(identity_gap) or not math.isclose(
+        enterprise_fcff,
+        enterprise_reoi,
+        rel_tol=IDENTITY_TOLERANCE,
+        abs_tol=IDENTITY_TOLERANCE,
+    ):
+        warning = "FCFF 与剩余经营收益不一致，每股价值不采用"
+        per_share = float("nan")
+    elif equity > 0 and weight > 0.85:
+        warning = f"终值占股权价值 {weight:.0%}，估值几乎由永续假设决定"
+    legacy = DcfInputs(
+        revenue_base=inputs.revenue_base,
+        growth_start=inputs.growth_start,
+        growth_terminal=inputs.perpetuity_growth,
+        margin_start=inputs.margin_start,
+        margin_terminal=inputs.margin_terminal,
+        cash_conversion=1.0,
+        forecast_years=inputs.forecast_years,
+        discount_rate=inputs.discount_rate,
+        exit_multiple=1.0,
+        exit_basis="ps",
+        shares=inputs.shares,
+        perpetuity_growth=inputs.perpetuity_growth,
+        stable_cash_conversion=1.0,
+    )
+    return DcfResult(
+        inputs=legacy,
+        projection=projection,
+        terminal_value=float(terminal),
+        pv_terminal=float(terminal * discount_n),
+        pv_explicit=float(pv_fcff),
+        equity_value=float(equity) if warning is None or "不一致" not in (warning or "") else float("nan"),
+        per_share=float(per_share),
+        terminal_weight=float(weight) if equity else 0.0,
+        terminal_warning=warning,
+    )
+
+
+def value_rim(inputs: RimInputs) -> DcfResult:
+    """剩余收益。ROE 等于股权成本时，增长不创造超额价值，股权价值等于账面净资产。"""
+    _validate_rim(inputs)
+    growths = fade_path(inputs.growth_start, inputs.perpetuity_growth, inputs.forecast_years)
+    roes = fade_path(inputs.roe_start, inputs.roe_terminal, inputs.forecast_years)
+    rows: list[dict[str, float]] = []
+    book = float(inputs.book_equity)
+    rate = float(inputs.discount_rate)
+    pv_residual = 0.0
+    for index, (growth, roe) in enumerate(zip(growths, roes, strict=True), start=1):
+        growth = min(growth, roe) if roe > 0 else growth
+        residual = (roe - rate) * book
+        discount_factor = 1.0 / (1.0 + rate) ** index
+        pv_residual += residual * discount_factor
+        next_book = book * (1.0 + growth)
+        rows.append(
+            {
+                "year": index,
+                "growth": growth,
+                "revenue": next_book,
+                "margin": roe,
+                "net_income": roe * book,
+                "fcfe": residual,
+                "discount_factor": discount_factor,
+                "pv_fcfe": residual * discount_factor,
+            }
+        )
+        book = next_book
+    projection = pd.DataFrame(rows)
+    terminal_roe = float(roes[-1])
+    terminal_growth = min(float(inputs.perpetuity_growth), terminal_roe if terminal_roe > 0 else float(inputs.perpetuity_growth))
+    if rate <= terminal_growth:
+        raise ValueError(f"剩余收益终值要求折现率大于永续增速，得到 r={rate}、g={terminal_growth}")
+    residual_next = (terminal_roe - rate) * book
+    terminal = residual_next / (rate - terminal_growth)
+    discount_n = float(projection["discount_factor"].iloc[-1])
+    equity = float(inputs.book_equity) + pv_residual + terminal * discount_n
+    per_share = equity / inputs.shares
+    weight = (terminal * discount_n) / equity if equity else 0.0
+    warning = f"终值占股权价值 {weight:.0%}，估值几乎由永续假设决定" if equity > 0 and weight > 0.85 else None
+    legacy = DcfInputs(
+        revenue_base=inputs.book_equity,
+        growth_start=inputs.growth_start,
+        growth_terminal=inputs.perpetuity_growth,
+        margin_start=inputs.roe_start,
+        margin_terminal=inputs.roe_terminal,
+        cash_conversion=1.0,
+        forecast_years=inputs.forecast_years,
+        discount_rate=inputs.discount_rate,
+        exit_multiple=1.0,
+        exit_basis="pe",
+        shares=inputs.shares,
+        perpetuity_growth=inputs.perpetuity_growth,
+        stable_cash_conversion=1.0,
+    )
+    return DcfResult(
+        inputs=legacy,
+        projection=projection,
+        terminal_value=float(terminal),
+        pv_terminal=float(terminal * discount_n),
+        pv_explicit=float(pv_residual),
+        equity_value=float(equity),
+        per_share=float(per_share),
+        terminal_weight=float(weight) if equity else 0.0,
+        terminal_warning=warning,
+    )
+
+
+def _validate_operating(inputs: OperatingInputs) -> None:
+    if inputs.revenue_base <= 0 or inputs.noa_base <= 0 or inputs.sales_to_capital <= 0:
+        raise ValueError("收入、净经营资产和销售资本比必须为正")
+    if inputs.shares <= 0 or inputs.discount_rate <= 0:
+        raise ValueError("折现率和股本必须为正")
+    if inputs.forecast_years < 1:
+        raise ValueError("forecast_years 至少为 1")
+    if inputs.discount_rate <= inputs.perpetuity_growth:
+        raise ValueError("折现率必须大于永续增速")
+
+
+def _validate_rim(inputs: RimInputs) -> None:
+    if inputs.book_equity <= 0 or inputs.shares <= 0 or inputs.discount_rate <= 0:
+        raise ValueError("账面净资产、折现率和股本必须为正")
+    if inputs.roe_start <= 0 or inputs.roe_terminal <= 0:
+        raise ValueError("ROE 非正，剩余收益无法计算")
+    if inputs.forecast_years < 1:
+        raise ValueError("forecast_years 至少为 1")
 
 
 def _validate(inputs: DcfInputs) -> None:

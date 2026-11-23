@@ -50,16 +50,19 @@ logger = logging.getLogger(__name__)
 
 _BALANCE_FIELDS = (
     "ts_code,ann_date,f_ann_date,end_date,report_type,comp_type,"
-    "goodwill,total_hldr_eqy_exc_min_int,total_assets,total_liab"
+    "goodwill,total_hldr_eqy_exc_min_int,total_assets,total_liab,"
+    "money_cap,trad_asset,minority_int,st_borr,lt_borr,bond_payable,non_cur_liab_due_1y"
 )
 _INDICATOR_FIELDS = "ts_code,ann_date,end_date,profit_dedt"
 _INCOME_FIELDS = (
     "ts_code,ann_date,f_ann_date,end_date,report_type,comp_type,"
-    "total_revenue,n_income_attr_p,basic_eps"
+    "total_revenue,n_income_attr_p,basic_eps,operate_profit,fin_exp,income_tax,total_profit"
 )
 _CASHFLOW_FIELDS = (
     "ts_code,ann_date,f_ann_date,end_date,report_type,comp_type,"
-    "n_cashflow_act,c_pay_acq_const_fiolta"
+    "n_cashflow_act,c_pay_acq_const_fiolta,n_recp_disp_fiolta,depr_fa_coga_dpba,"
+    "c_recp_borrow,proc_issue_bonds,c_prepay_amt_borr,"
+    "decr_inventories,decr_oper_payable,incr_oper_payable"
 )
 _FACTOR_INDICATOR_FIELDS = (
     "ts_code,ann_date,end_date,q_dtprofit,q_sales_yoy,roe,roic,grossprofit_margin"
@@ -364,7 +367,7 @@ class TushareProvider:
         columns: list[str],
     ) -> pd.DataFrame:
         period_list = [str(period) for period in periods]
-        cached, missing = self._read_period_cache(cache_name, period_list)
+        cached, missing = self._read_period_cache(cache_name, period_list, columns)
         if not missing:
             return _concat(cached, columns)
         try:
@@ -398,7 +401,7 @@ class TushareProvider:
         for index, code in enumerate(codes, start=1):
             path = folder / f"{code}.parquet"
             cached = _read(path)
-            if cached is None:
+            if cached is None or not set(columns) <= set(cached.columns):
                 raw = self._query(code_api, ts_code=code, fields=fields)
                 cached = normalize(raw)
                 _write(cached, path)
@@ -448,12 +451,17 @@ class TushareProvider:
             return []
         return sorted(pd.to_datetime(cached["cal_date"]).tolist())
 
-    def _read_period_cache(self, cache_name: str, periods: list[str]) -> tuple[list[pd.DataFrame], list[str]]:
+    def _read_period_cache(
+        self,
+        cache_name: str,
+        periods: list[str],
+        columns: list[str],
+    ) -> tuple[list[pd.DataFrame], list[str]]:
         cached: list[pd.DataFrame] = []
         missing: list[str] = []
         for period in periods:
             frame = _read(self._period_path(cache_name, period))
-            if frame is None:
+            if frame is None or not set(columns) <= set(frame.columns):
                 missing.append(period)
             else:
                 cached.append(frame)

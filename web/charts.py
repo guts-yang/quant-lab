@@ -26,22 +26,119 @@ def security_label(name: str | None, code: str) -> str:
 
 
 def value_frame(scenarios: pd.DataFrame | None, assumptions: dict | None = None) -> pd.DataFrame:
-    """熊、基准、牛的每股价值，顺序固定。待审兜底时不画价值柱。"""
+    """熊、基准、牛里已经算出的每股价值。某一格为空就跳过，不造柱。
+
+    待审兜底不再把其余情景一并抹掉。基准缺每股价值时，熊市和牛市仍留在表里。
+    """
     columns = ["情景", "每股价值"]
-    if has_pending_fallback(assumptions):
+    panels = scenario_value_panels(scenarios, assumptions)
+    if panels.empty:
         return pd.DataFrame(columns=columns)
-    if scenarios is None or scenarios.empty or "scenario" not in scenarios.columns or "per_share" not in scenarios.columns:
+    kept = panels.loc[panels["每股价值"].notna(), columns]
+    return kept.reset_index(drop=True)
+
+
+def scenario_value_panels(scenarios: pd.DataFrame | None, assumptions: dict | None = None) -> pd.DataFrame:
+    """三个市场情景各一行：每股价值、现价、起始增速。顺序固定为熊、基准、牛。
+
+    每股价值或起始增速缺失时该格是空值，页面据此显示无法计算。数字只来自情景表，
+    情景表没有这一列时才用 assumptions 里已经发布的同一字段。
+    """
+    columns = ["情景", "每股价值", "现价", "起始增速"]
+    payload = assumptions if isinstance(assumptions, dict) else None
+    has_table = isinstance(scenarios, pd.DataFrame) and not scenarios.empty and "scenario" in scenarios.columns
+    stored = _mapping((payload or {}).get("scenarios"))
+    if not has_table and not stored:
         return pd.DataFrame(columns=columns)
-    rows: list[dict[str, object]] = []
-    for name in SCENARIO_ORDER:
-        matched = scenarios.loc[scenarios["scenario"].astype(str).eq(name)]
-        if matched.empty:
-            continue
-        value = _number(matched["per_share"].iloc[0])
-        if value is None:
-            continue
-        rows.append({"情景": SCENARIO_LABELS[name], "每股价值": value})
+    price = quoted_price(payload)
+    table = scenarios if has_table else None
+    rows = [
+        {
+            "情景": SCENARIO_LABELS[name],
+            "每股价值": _panel_number(table, payload, name, "per_share"),
+            "现价": price,
+            "起始增速": _panel_number(table, payload, name, "growth_start"),
+        }
+        for name in SCENARIO_ORDER
+    ]
     return pd.DataFrame(rows, columns=columns)
+
+
+def scenario_value_chart_frame(label: str, per_share: object, price: object = None) -> pd.DataFrame:
+    """单个情景的价值柱与现价线共用的单行表。每股价值为空时返回空表，不把缺失画成 0。"""
+    quoted = _number(price)
+    columns = ["情景", "每股价值"] if quoted is None else ["情景", "每股价值", "现价"]
+    number = _number(per_share)
+    if number is None:
+        return pd.DataFrame(columns=columns)
+    row: dict[str, object] = {"情景": str(label), "每股价值": float(number)}
+    if quoted is not None:
+        row["现价"] = float(quoted)
+    return pd.DataFrame([row], columns=columns)
+
+
+def scenario_value_chart_spec(frame: pd.DataFrame) -> dict[str, object]:
+    """单个情景的价值柱与现价虚线规范。把单行数值直接放进图层，避开 Streamlit 多数据集哈希与表结构哈希复用。"""
+    if frame is None or frame.empty:
+        return {}
+    label = str(frame["情景"].iloc[0])
+    records: list[dict[str, object]] = [
+        {
+            "情景": label,
+            "每股价值": float(frame["每股价值"].iloc[0]),
+            **(
+                {"现价": float(frame["现价"].iloc[0])}
+                if "现价" in frame.columns and pd.notna(frame["现价"].iloc[0])
+                else {}
+            ),
+        }
+    ]
+    include_price = "现价" in records[0]
+    layers: list[dict[str, object]] = [
+        {
+            "data": {"values": records},
+            "mark": {"type": "bar"},
+            "encoding": {
+                "x": {
+                    "field": "情景",
+                    "type": "nominal",
+                    "sort": [label],
+                    "title": None,
+                    "axis": {"labelAngle": 0},
+                },
+                "y": {
+                    "field": "每股价值",
+                    "type": "quantitative",
+                    "title": "元/股",
+                },
+                "tooltip": [
+                    {"field": "情景", "type": "nominal"},
+                    {"field": "每股价值", "type": "quantitative", "format": ".2f", "title": "元/股"},
+                ],
+            },
+        }
+    ]
+    if include_price:
+        layers.append(
+            {
+                "data": {"values": records},
+                "mark": {"type": "rule", "strokeDash": [6, 3]},
+                "encoding": {
+                    "y": {"field": "现价", "type": "quantitative"},
+                    "tooltip": [
+                        {"field": "现价", "type": "quantitative", "format": ".2f", "title": "现价（元/股）"},
+                    ],
+                },
+            }
+        )
+    spec: dict[str, object] = {
+        "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+        "height": 280,
+        "layer": layers,
+    }
+    if include_price:
+        spec["resolve"] = {"scale": {"y": "shared"}}
+    return spec
 
 
 def quoted_price(assumptions: dict | None) -> float | None:
@@ -436,9 +533,9 @@ def has_pending_fallback(assumptions: dict | None) -> bool:
 
 
 def skipped_value_note(assumptions: dict | None) -> str:
-    """价值对照没有柱子时说明原因。有待审兜底时写明无法计算。"""
+    """连情景表都没有时说明原因。某一情景为空由该格自己写无法计算。"""
     if has_pending_fallback(assumptions):
-        return "正式每股价值无法计算。还有待审兜底，所以不画价值对照。待审项写在下面的计算过程里。"
+        return "正式每股价值无法计算。还有待审兜底，待审项写在下面的计算过程里。"
     return "情景表里没有可用的每股价值，所以不画价值对照。"
 
 
@@ -529,6 +626,8 @@ def calculation_process(
 
     name = _company_name(payload, fundamentals)
     code = _fallback_text(payload.get("ts_code"))
+    if template in {"fcff", "rim"}:
+        return _clean_surplus_process(name, code, payload, fundamentals, template)
     pending = _pending_fallbacks(payload)
     if pending:
         return _pending_process(name, code, payload.get("asof"), fundamentals, pending, payload.get("approvals_path"))
@@ -549,6 +648,42 @@ def calculation_process(
         _calc_aside(fundamentals, implied, _published_scenario(payload, scenarios, "bear"), _published_scenario(payload, scenarios, "bull")),
     ]
     return "\n\n".join(section for section in sections if section)
+
+
+def _clean_surplus_process(name: str, code: str, payload: dict, fundamentals: dict, template: str) -> str:
+    """新公式的说明只解释已发布数字，不把旧快照重算一遍。"""
+    who = security_label(name or None, code) if code else (name or "这家公司")
+    if template == "rim":
+        body = (
+            f"{who}使用剩余收益模型。股权价值锚定归母净资产 {_fmt_yi(fundamentals.get('book_equity'))}，"
+            "超额收益是（ROE − 股权成本）乘以期初净资产。ROE 向本公司历史中位数衰减，"
+            "账面净资产按留存后的增速滚动。ROE 等于股权成本时，每股价值等于账面净资产除以总股本。"
+        )
+    else:
+        body = (
+            f"{who}使用企业自由现金流。净经营资产 {_fmt_yi(fundamentals.get('noa'))}，"
+            f"销售资本比 {_fmt_num(fundamentals.get('sales_to_capital'))}，"
+            f"税后经营利润率 {_fmt_pct(fundamentals.get('nopat_margin'))}。"
+            "每年再投资等于净经营资产增量，自由现金流等于税后经营利润减去这份再投资。"
+            f"超额现金 {_fmt_yi(fundamentals.get('excess_cash'))}按货币资金加交易性金融资产、再减去收入的 2% 计算；"
+            f"有息负债 {_fmt_yi(fundamentals.get('interest_debt'))}，"
+            f"少数股东权益 {_fmt_yi(fundamentals.get('minority_interest'))}。"
+            "归母股权价值等于经营价值加超额现金，减去有息负债和少数股东权益。"
+            "终值里新增投资的回报率收到折现率，不再把历史高 ROE 永久锁进稳定期。"
+        )
+    return "\n\n".join(
+        [
+            f"下面是{who}已发布的清洁盈余估值。旧快照没有这些字段时，页面仍只展示当时的每股价值。",
+            body,
+        ]
+    )
+
+
+def _fmt_num(value: object) -> str:
+    number = _number(value)
+    if number is None:
+        return "缺失"
+    return f"{number:.2f}"
 
 
 def _calc_intro(name: str, code: str, asof: object) -> str:
@@ -1000,6 +1135,17 @@ def _published_scenario(assumptions: dict, scenarios: pd.DataFrame | None, name:
             continue
         merged[key] = plain
     return merged
+
+
+def _panel_number(scenarios: pd.DataFrame | None, assumptions: dict | None, name: str, field: str) -> float | None:
+    """情景表里有这个字段时以情景表为准，空值保持为空。没有该列时才读 assumptions。"""
+    row = _scenario_row(scenarios, name)
+    if row is not None and field in row:
+        return _number(row.get(field))
+    stored = _mapping(_mapping((assumptions or {}).get("scenarios")).get(name))
+    if field in stored:
+        return _number(stored.get(field))
+    return None
 
 
 def _scenario_row(scenarios: pd.DataFrame | None, name: str) -> dict | None:

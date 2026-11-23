@@ -11,22 +11,26 @@ import pandas as pd
 from core.tushare_provider import TushareProvider
 from valuation.assumptions import FileEstimatesProvider, ValuationConfig
 from valuation.fallbacks import field_label, format_quantity
-from valuation.scenario import run_valuation, security_label, write_outputs
+from valuation.scenario import run_all_valuations, run_valuation, security_label, write_outputs
 
 logger = logging.getLogger(__name__)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="AlphaSpread 式 DCF 三情景估值（A 股）")
-    parser.add_argument("--code", required=True, help="证券代码，如 600519.SH")
+    parser.add_argument("--code", default=None, help="证券代码，如 600519.SH")
+    parser.add_argument("--all", action="store_true", help="对截面日未退市的全部股票跑估值")
     parser.add_argument("--asof", required=True, help="截面日 YYYYMMDD，只用该日前已公告数据")
     parser.add_argument("--rf", type=float, default=ValuationConfig.risk_free, help="无风险利率，默认 %(default)s")
     parser.add_argument("--erp", type=float, default=ValuationConfig.equity_risk_premium, help="股权风险溢价，默认 %(default)s")
     parser.add_argument("--years", type=int, default=ValuationConfig.forecast_years, help="预测年数，默认 %(default)s")
     parser.add_argument("--estimates", default=None, help="分析师一致预期 JSON（可选）")
-    parser.add_argument("--out", default=None, help="产物目录，默认 data/research/valuation_<code>")
+    parser.add_argument("--out", default=None, help="产物目录，单只默认 data/research/valuation_<code>，全市场默认 data/research")
     parser.add_argument("--history", action="store_true", help="额外写出三年股价与基准内在价值 history.parquet")
     args = parser.parse_args()
+
+    if bool(args.code) == bool(args.all):
+        parser.error("必须且只能指定 --code 或 --all 其中之一")
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     asof = pd.Timestamp(args.asof)
@@ -34,6 +38,18 @@ def main() -> int:
     estimates = FileEstimatesProvider(args.estimates) if args.estimates else None
 
     provider = TushareProvider()
+    if args.all:
+        out_root = Path(args.out) if args.out else Path("data/research")
+        summary = run_all_valuations(provider, asof, out_root, config, estimates)
+        print(f"全市场估值完成 asof={summary.asof:%Y%m%d} total={summary.total} succeeded={summary.succeeded} failed={len(summary.failed)}")
+        print(f"模板分布: {summary.templates}")
+        print(f"算出每股价值: {summary.valued}")
+        print(f"无法计算: {summary.missing}")
+        if summary.failed:
+            for code, reason in summary.failed[:20]:
+                print(f"  失败 {code}: {reason}")
+        return 0 if summary.succeeded > 0 else 1
+
     report = run_valuation(provider, args.code, asof, config, estimates)
     out_dir = Path(args.out) if args.out else Path("data/research") / f"valuation_{args.code.replace('.', '_')}"
     write_outputs(report, out_dir)
@@ -67,6 +83,9 @@ def main() -> int:
     if approved:
         print("已审核兜底：" + "、".join(field_label(item.field) for item in approved))
     base = report.scenarios["base"].per_share
+    if base is None:
+        print(f"基准情景每股价值 无法计算，产物已写入 {out_dir}")
+        return 1
     print(f"基准情景每股价值 {base:.2f} 元，产物已写入 {out_dir}")
     return 0
 

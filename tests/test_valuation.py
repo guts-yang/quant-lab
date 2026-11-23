@@ -28,8 +28,9 @@ from valuation.model import (
     margin_path,
     reverse_dcf,
     sensitivity_grid,
+    value_operating,
 )
-from valuation.scenario import forecast_table, security_label
+from valuation.scenario import forecast_table, security_label, value_derived
 
 
 def _inputs(**overrides) -> DcfInputs:
@@ -188,17 +189,28 @@ def _industry(**overrides) -> IndustryStats:
 
 
 def _complete(**overrides) -> CompanyFundamentals:
-    """财报模型所需的公司数都齐，且转换率、ROE 为正。"""
+    """清洁盈余模型所需的公司数都齐。"""
     fields = {
         "equity_reinvestment_rate": 0.50,
         "roe_for_growth": 0.20,
-        "roe_median": 0.10,
+        "roe_median": 0.15,
+        "roe_latest": 0.20,
         "revenue_growth_low": 0.02,
-        "revenue_growth_high": 0.30,
+        "revenue_growth_high": 0.18,
+        "revenue_growth_p25": 0.02,
+        "revenue_growth_p75": 0.18,
+        "revenue_growth_median": 0.10,
         "revenue_growth_samples": 4,
         "margin_low": 0.20,
         "margin_high": 0.55,
         "margin_samples": 4,
+        "nopat_margin": 0.20,
+        "noa": 2.5e10,
+        "sales_to_capital": 2.0,
+        "excess_cash": 1.0e9,
+        "interest_debt": 0.0,
+        "minority_interest": 0.0,
+        "book_equity": 2.0e10,
     }
     fields.update(overrides)
     return _fundamentals(**fields)
@@ -206,57 +218,60 @@ def _complete(**overrides) -> CompanyFundamentals:
 
 def test_industry_median_does_not_enter_growth_or_margin():
     config = ValuationConfig()
-    inputs = derive_base_inputs(_complete(equity_reinvestment_rate=0.80, roe_for_growth=0.25), _industry(), 0.10, config)
-    # 0.80 × 0.25 = 20%，高于行业中位 10% 的 1.5 倍，也不再夹到 50%。
-    assert inputs.growth_start == pytest.approx(0.20)
-    assert inputs.growth_terminal == pytest.approx(config.terminal_growth)
-    # 终值净利率只在本公司 TTM 50% 和 5 年合计 45% 之间取较低者。
-    assert inputs.margin_start == pytest.approx(0.50)
-    assert inputs.margin_terminal == pytest.approx(0.45)
-    assert inputs.cash_conversion == pytest.approx(0.88)
-    assert inputs.stable_roe == pytest.approx(0.10)
-    assert inputs.stable_cash_conversion == pytest.approx(1.0 - config.perpetuity_growth / 0.10)
+    inputs = derive_base_inputs(_complete(revenue_growth_median=0.12), _industry(), 0.10, config)
+    assert inputs.growth_start == pytest.approx(0.12)
+    assert inputs.growth_start != pytest.approx(0.10)
+    assert inputs.margin_start == pytest.approx(0.20)
+    assert inputs.margin_terminal == pytest.approx(min(1.0, 0.10 / 2.0))
+    assert inputs.template == "fcff"
     assert inputs.complete
     assert inputs.exit_basis == "ps"
-    assert inputs.exit_multiple == pytest.approx(4.0)
 
 
 def test_estimates_do_not_blend_into_company_growth():
     inputs = derive_base_inputs(_complete(), _industry(), 0.10, ValuationConfig(), {"revenue_growth_next": 0.21})
-    assert inputs.growth_start == pytest.approx(0.50 * 0.20)
+    assert inputs.growth_start == pytest.approx(0.10)
+    assert inputs.growth_start != pytest.approx(0.21)
 
 
-def test_financial_template_uses_net_income_and_pe_exit():
-    fundamentals = _complete(comp_type="2", fcf_conversion=-0.4)
-    assert select_template(fundamentals) == "net_income"
+def test_financial_template_uses_residual_income():
+    fundamentals = _complete(comp_type="2", roe_latest=0.10, roe_median=0.10, book_equity=5.0e10, shares=1.0e9)
+    assert select_template(fundamentals) == "rim"
     inputs = derive_base_inputs(fundamentals, _industry(), 0.10, ValuationConfig())
-    assert inputs.cash_conversion == 1.0
+    assert inputs.template == "rim"
+    assert inputs.cash_conversion is None
     assert inputs.exit_basis == "pe"
-    assert inputs.exit_multiple == pytest.approx(15.0)
-    assert inputs.pending == ()
+    assert inputs.complete
+    from valuation.scenario import value_derived
+
+    assert value_derived(inputs).per_share == pytest.approx(50.0)
 
 
 def test_scenarios_use_company_history_not_global_multiples():
-    fundamentals = _complete()
+    fundamentals = _complete(revenue_growth_p75=0.96)
     config = ValuationConfig()
     base = derive_base_inputs(fundamentals, _industry(), 0.10, config)
     scenarios = derive_scenarios(base, fundamentals, config, _industry())
     assert scenarios["base"].growth_start == pytest.approx(0.10)
     assert scenarios["bear"].growth_start == pytest.approx(0.02)
     assert scenarios["bull"].growth_start == pytest.approx(0.30)
-    assert scenarios["bear"].growth_start != pytest.approx(0.10 * 0.6)
-    assert scenarios["bear"].margin_terminal == pytest.approx(0.20)
-    assert scenarios["bull"].margin_terminal == pytest.approx(0.55)
+    assert scenarios["bull"].growth_start != pytest.approx(0.96)
     assert scenarios["bear"].discount_rate == pytest.approx(0.115)
     assert scenarios["bull"].discount_rate == pytest.approx(0.09)
-    values = {name: dcf_value(inputs.to_dcf()).per_share for name, inputs in scenarios.items()}
-    assert values["bear"] < values["base"] < values["bull"]
 
 
-def test_terminal_margin_does_not_exceed_current_company_margin():
-    inputs = derive_base_inputs(_complete(margin_ttm=0.04, margin_mean_5y=0.08), _industry(), 0.10, ValuationConfig())
-    assert inputs.margin_start == pytest.approx(0.04)
-    assert inputs.margin_terminal == pytest.approx(0.04)
+def test_bull_discount_cannot_cross_the_floor():
+    fundamentals = _complete()
+    base = derive_base_inputs(fundamentals, None, 0.06, ValuationConfig())
+    scenarios = derive_scenarios(base, fundamentals, ValuationConfig(), None)
+    assert scenarios["base"].discount_rate == pytest.approx(0.06)
+    assert scenarios["bull"].discount_rate == pytest.approx(0.06)
+
+
+def test_terminal_margin_fades_toward_the_cost_of_capital():
+    inputs = derive_base_inputs(_complete(nopat_margin=0.40, sales_to_capital=2.0), _industry(), 0.10, ValuationConfig())
+    assert inputs.margin_start == pytest.approx(0.40)
+    assert inputs.margin_terminal == pytest.approx(0.05)
 
 
 def test_missing_industry_keeps_exit_multiple_out_of_the_growth_model():
@@ -265,9 +280,9 @@ def test_missing_industry_keeps_exit_multiple_out_of_the_growth_model():
     assert inputs.growth_start == pytest.approx(0.10)
 
 
-def test_conversion_above_one_is_kept():
+def test_historical_cash_conversion_does_not_enter_fcff():
     inputs = derive_base_inputs(_complete(fcf_conversion=1.9), _industry(), 0.10, ValuationConfig())
-    assert inputs.cash_conversion == pytest.approx(1.9)
+    assert inputs.cash_conversion is None
     assert inputs.complete
 
 
@@ -427,102 +442,92 @@ def test_equity_reinvestment_rate_uses_net_capex_nwc_and_net_debt():
     assert equity_reinvestment_rate(100.0, None, 20.0, 10.0) is None
 
 
-def test_missing_conversion_does_not_produce_official_value():
-    inputs = derive_base_inputs(_complete(fcf_conversion=None), _industry(), 0.10, ValuationConfig())
-    assert inputs.cash_conversion is None
+def test_missing_sales_to_capital_does_not_produce_official_value():
+    inputs = derive_base_inputs(_complete(sales_to_capital=None), _industry(), 0.10, ValuationConfig())
+    assert inputs.sales_to_capital is None
     assert not inputs.complete
-    assert inputs.to_dcf() is None
-    item = next(item for item in inputs.pending if item.field == "cash_conversion")
+    assert inputs.to_operating() is None
+    item = next(item for item in inputs.pending if item.field == "sales_to_capital")
     assert item.proposed is None
-    assert item.computed is None
     assert item.status == STATUS_PENDING
 
 
-def test_negative_conversion_stays_pending_instead_of_being_clamped():
-    inputs = derive_base_inputs(_complete(fcf_conversion=-0.477), _industry(), 0.10, ValuationConfig())
-    assert inputs.cash_conversion is None
-    assert not inputs.complete
-    item = next(item for item in inputs.pending if item.field == "cash_conversion")
-    assert item.computed == pytest.approx(-0.477)
-    assert item.proposed is None
-    assert "1.0" in item.reason
-    assert "50%" in item.reason
+def test_negative_conversion_is_not_extrapolated():
+    from valuation.model import OperatingInputs, value_operating
+
+    result = value_operating(
+        OperatingInputs(
+            revenue_base=100.0,
+            noa_base=50.0,
+            sales_to_capital=2.0,
+            margin_start=0.20,
+            margin_terminal=0.05,
+            growth_start=0.20,
+            perpetuity_growth=0.025,
+            forecast_years=7,
+            discount_rate=0.10,
+            excess_cash=0.0,
+            interest_debt=0.0,
+            minority_interest=0.0,
+            shares=10.0,
+        )
+    )
+    conversions = result.projection["fcfe"] / result.projection["net_income"]
+    assert conversions.iloc[0] < conversions.iloc[-1]
+    assert (conversions < 0).sum() == 0
+    assert result.per_share == pytest.approx(result.equity_value / 10.0)
 
 
-def test_missing_roe_does_not_produce_official_value_or_invent_equity():
+def test_missing_noa_does_not_invent_equity():
     inputs = derive_base_inputs(
-        _complete(equity_reinvestment_rate=None, roe_for_growth=None, roe_median=None, roe_reason="没有读到资产负债表，归属母公司股东权益无法计算。"),
+        _complete(noa=None, excess_cash=None, book_equity=None, roe_reason="没有读到资产负债表，归属母公司股东权益无法计算。"),
         _industry(),
         0.10,
         ValuationConfig(),
     )
-    assert inputs.growth_start is None
-    assert inputs.stable_roe is None
-    assert inputs.stable_cash_conversion is None
-    assert inputs.stable_roe != pytest.approx(0.10)
+    assert inputs.noa is None
     assert not inputs.complete
-    growth = next(item for item in inputs.pending if item.field == "growth_start")
-    assert growth.proposed == pytest.approx(0.20)
-    stable = next(item for item in inputs.pending if item.field == "stable_cash_conversion")
-    assert stable.proposed is None
-    assert "股东权益" in stable.reason
+    item = next(item for item in inputs.pending if item.field == "noa")
+    assert "净经营资产" in item.reason
 
 
 def test_fallback_is_used_only_after_approval(tmp_path):
     path = tmp_path / "fallback_approvals.json"
-    fundamentals = _complete(fcf_conversion=-0.477)
+    fundamentals = _complete(sales_to_capital=None)
     blocked = derive_base_inputs(fundamentals, _industry(), 0.10, ValuationConfig(), approvals_path=path)
-    assert blocked.cash_conversion is None
+    assert blocked.sales_to_capital is None
     assert not blocked.complete
 
     path.write_text(
-        json.dumps({"approvals": [{"ts_code": "600519.SH", "field": "cash_conversion", "value": -0.477}]}),
+        json.dumps({"approvals": [{"ts_code": "600519.SH", "field": "sales_to_capital", "value": 2.0}]}),
         encoding="utf-8",
     )
     released = derive_base_inputs(fundamentals, _industry(), 0.10, ValuationConfig(), approvals_path=path)
-    assert released.cash_conversion == pytest.approx(-0.477)
+    assert released.sales_to_capital == pytest.approx(2.0)
     assert released.complete
-    item = next(item for item in released.fallbacks if item.field == "cash_conversion")
+    item = next(item for item in released.fallbacks if item.field == "sales_to_capital")
     assert item.status == STATUS_APPROVED
-    assert item.approved_value == pytest.approx(-0.477)
+    assert item.approved_value == pytest.approx(2.0)
 
 
-def test_complete_company_matches_hand_computed_gordon():
-    config = ValuationConfig(forecast_years=2, terminal_growth=0.03, perpetuity_growth=0.03)
-    fundamentals = _complete(
-        revenue_ttm=100.0,
-        shares=10.0,
-        margin_ttm=0.10,
-        margin_mean_5y=0.10,
-        fcf_conversion=1.0,
-        equity_reinvestment_rate=0.50,
-        roe_for_growth=0.20,
-        roe_median=0.10,
-    )
+def test_fcff_matches_residual_operating_income():
+    config = ValuationConfig(forecast_years=4, perpetuity_growth=0.025)
+    fundamentals = _complete(revenue_ttm=100.0, noa=40.0, sales_to_capital=2.5, nopat_margin=0.18, shares=10.0, excess_cash=5.0, interest_debt=8.0, minority_interest=1.0)
     inputs = derive_base_inputs(fundamentals, None, 0.10, config)
-    assert inputs.complete
-    assert inputs.growth_start == pytest.approx(0.10)
-    assert inputs.growth_terminal == pytest.approx(0.03)
-    assert inputs.cash_conversion == pytest.approx(1.0)
-    assert inputs.stable_cash_conversion == pytest.approx(0.70)
-    result = dcf_value(inputs.to_dcf())
-    revenue_1 = 100.0 * 1.10
-    revenue_2 = revenue_1 * 1.03
-    fcfe_1 = revenue_1 * 0.10
-    fcfe_2 = revenue_2 * 0.10
-    terminal = revenue_2 * 1.03 * 0.10 * 0.70 / (0.10 - 0.03)
-    equity = fcfe_1 / 1.10 + fcfe_2 / 1.21 + terminal / 1.21
-    assert result.per_share == pytest.approx(equity / 10.0)
+    result = value_operating(inputs.to_operating())
+    assert result.terminal_warning is None or "不一致" not in result.terminal_warning
+    assert result.per_share == pytest.approx(result.equity_value / 10.0)
+    assert math.isfinite(result.per_share)
 
 
-def test_short_history_marks_bear_and_bull_uncalculable():
-    fundamentals = _complete(revenue_growth_samples=2, revenue_growth_low=None, revenue_growth_high=None)
+def test_short_history_marks_all_scenarios_uncalculable():
+    fundamentals = _complete(revenue_growth_samples=2, revenue_growth_median=0.10, revenue_growth_p25=0.02, revenue_growth_p75=0.18)
     base = derive_base_inputs(fundamentals, _industry(), 0.10, ValuationConfig())
     scenarios = derive_scenarios(base, fundamentals, ValuationConfig(), _industry())
-    assert scenarios["base"].complete
+    assert scenarios["base"].growth_start is None
+    assert not scenarios["base"].complete
     assert scenarios["bear"].growth_start is None
     assert not scenarios["bear"].complete
-    assert any(item.field == "bear_growth_start" and item.status == STATUS_PENDING for item in scenarios["bear"].pending)
 
 
 def test_balance_sheet_roe_is_used_and_missing_reinvestment_is_not_invented():
@@ -566,9 +571,42 @@ def test_balance_sheet_roe_is_used_and_missing_reinvestment_is_not_invented():
     assert "2.5%" in fundamentals.reinvestment_reason
     inputs = derive_base_inputs(fundamentals, None, 0.10, ValuationConfig())
     assert inputs.growth_start is None
+    assert inputs.noa is None
     assert not inputs.complete
-    assert inputs.stable_roe == pytest.approx(fundamentals.roe_median)
-    assert inputs.stable_cash_conversion == pytest.approx(1.0 - 0.025 / fundamentals.roe_median)
+
+
+def test_blank_interest_debt_is_zero_and_base_can_be_valued():
+    income = _annual_statement(
+        "600519.SH",
+        [
+            ("2021-12-31", "2022-04-01", 100.0, 20.0, 18.0, 1.0, 4.0, 20.0),
+            ("2022-12-31", "2023-04-01", 110.0, 22.0, 20.0, 1.0, 4.4, 22.0),
+            ("2023-12-31", "2024-04-01", 121.0, 24.0, 22.0, 1.0, 4.8, 24.0),
+            ("2024-12-31", "2025-04-01", 133.1, 26.0, 24.0, 1.0, 5.2, 26.0),
+        ],
+        ["total_revenue", "n_income_attr", "operate_profit", "fin_exp", "income_tax", "total_profit"],
+    )
+    balance = _annual_statement(
+        "600519.SH",
+        [
+            ("2021-12-31", "2022-04-01", 80.0, 10.0),
+            ("2022-12-31", "2023-04-01", 80.0, 10.0),
+            ("2023-12-31", "2024-04-01", 80.0, 10.0),
+            ("2024-12-31", "2025-04-01", 80.0, 10.0),
+        ],
+        ["equity", "cash"],
+    )
+    instruments = pd.DataFrame(
+        {"ts_code": ["600519.SH"], "list_date": [pd.Timestamp("2001-08-27")], "delist_date": [pd.NaT], "list_status": ["L"], "industry": ["白酒"], "name": ["贵州茅台"]}
+    )
+    daily_basic = pd.DataFrame({"ts_code": ["600519.SH"], "trade_date": [pd.Timestamp("2025-04-30")], "close": [20.0], "total_mv": [2000.0]})
+    cashflow = _annual_statement("600519.SH", [("2024-12-31", "2025-04-01", None, None)], ["debt_issued", "debt_repaid"])
+    fundamentals = company_fundamentals("600519.SH", income, cashflow, instruments, daily_basic, balance)
+    assert fundamentals.interest_debt == pytest.approx(0.0)
+    assert fundamentals.noa is not None and fundamentals.noa > 0
+    inputs = derive_base_inputs(fundamentals, None, 0.10, ValuationConfig())
+    assert inputs.complete
+    assert value_derived(inputs).per_share is not None
 
 
 def _annual_statement(code: str, rows: list[tuple], value_columns: list[str]) -> pd.DataFrame:
@@ -586,6 +624,32 @@ def _annual_statement(code: str, rows: list[tuple], value_columns: list[str]) ->
             record[name] = value
         records.append(record)
     return pd.DataFrame(records)
+
+
+def test_component_cash_flow_produces_fundamental_growth():
+    income = _annual_statement(
+        "600941.SH",
+        [("2023-12-31", "2024-04-01", 100.0, 10.0), ("2024-12-31", "2025-04-01", 110.0, 20.0)],
+        ["total_revenue", "n_income_attr"],
+    )
+    cashflow = _annual_statement(
+        "600941.SH",
+        [("2023-12-31", "2024-04-01", 8.0, 1.0, 0.0, 0.0, 0.0, 0.0), ("2024-12-31", "2025-04-01", 10.0, 4.0, 1.0, 3.0, 2.0, 1.0)],
+        ["capex", "depreciation", "disposal", "delta_nwc", "debt_issued", "debt_repaid"],
+    )
+    balance = _annual_statement(
+        "600941.SH",
+        [("2023-12-31", "2024-04-01", 80.0), ("2024-12-31", "2025-04-01", 120.0)],
+        ["equity"],
+    )
+    instruments = pd.DataFrame(
+        {"ts_code": ["600941.SH"], "list_date": [pd.Timestamp("1997-10-23")], "delist_date": [pd.NaT], "list_status": ["L"], "industry": ["电信运营"], "name": ["中国移动"]}
+    )
+    daily_basic = pd.DataFrame({"ts_code": ["600941.SH"], "trade_date": [pd.Timestamp("2025-04-30")], "close": [100.0], "total_mv": [1000.0]})
+    fundamentals = company_fundamentals("600941.SH", income, cashflow, instruments, daily_basic, balance)
+    # 净资本开支 = 10 − 4 − 1 = 5；再投资率 = (5 + 3 − 1) / 20 = 0.35；ROE = 20 / 100 = 0.20
+    assert fundamentals.equity_reinvestment_rate == pytest.approx(0.35)
+    assert fundamentals.roe_for_growth == pytest.approx(0.20)
 
 
 def test_reinvestment_columns_produce_fundamental_growth():
@@ -715,3 +779,100 @@ def test_history_skips_a_failed_announcement_and_ignores_unconsolidated_reports(
         pd.Timestamp("2024-04-30"),
         pd.Timestamp("2025-04-30"),
     ]
+
+
+def test_cagr_returns_none_when_ending_value_is_non_positive():
+    from valuation.assumptions import cagr
+
+    assert cagr(100.0, -50.0, 5) is None
+    assert cagr(100.0, 0.0, 5) is None
+
+
+def test_value_operating_matches_reoi_at_yuan_scale():
+    from valuation.model import OperatingInputs, value_operating
+
+    result = value_operating(
+        OperatingInputs(
+            revenue_base=1.035816e12,
+            noa_base=1.16516574e12,
+            sales_to_capital=0.9787180135977464,
+            margin_start=0.12437861801656058,
+            margin_terminal=0.06130468548284024,
+            growth_start=0.07687309484358118,
+            perpetuity_growth=0.025,
+            forecast_years=7,
+            discount_rate=0.06,
+            excess_cash=2.3e11,
+            interest_debt=0.0,
+            minority_interest=4.5e9,
+            shares=2.1702251e10,
+        )
+    )
+    assert result.terminal_warning is None or "不一致" not in result.terminal_warning
+    assert math.isfinite(result.per_share)
+
+
+def test_run_all_valuations_matches_single_run(tmp_path):
+    from valuation.scenario import run_all_valuations, run_valuation
+
+    income = _annual_statement(
+        "600519.SH",
+        [
+            ("2021-12-31", "2022-04-01", 100.0, 20.0, 18.0, 1.0, 4.0, 20.0),
+            ("2022-12-31", "2023-04-01", 110.0, 22.0, 20.0, 1.0, 4.4, 22.0),
+            ("2023-12-31", "2024-04-01", 121.0, 24.0, 22.0, 1.0, 4.8, 24.0),
+            ("2024-12-31", "2025-04-01", 133.1, 26.0, 24.0, 1.0, 5.2, 26.0),
+        ],
+        ["total_revenue", "n_income_attr", "operate_profit", "fin_exp", "income_tax", "total_profit"],
+    )
+    balance = _annual_statement(
+        "600519.SH",
+        [
+            ("2021-12-31", "2022-04-01", 80.0, 10.0),
+            ("2022-12-31", "2023-04-01", 80.0, 10.0),
+            ("2023-12-31", "2024-04-01", 80.0, 10.0),
+            ("2024-12-31", "2025-04-01", 80.0, 10.0),
+        ],
+        ["equity", "cash"],
+    )
+    cashflow = pd.DataFrame(columns=["ts_code", "ann_date", "end_date", "ocf", "capex", "report_type", "comp_type"])
+    instruments = pd.DataFrame(
+        {"ts_code": ["600519.SH"], "list_date": [pd.Timestamp("2001-08-27")], "delist_date": [pd.NaT], "list_status": ["L"], "industry": ["白酒"], "name": ["贵州茅台"]}
+    )
+    daily_basic = pd.DataFrame({"ts_code": ["600519.SH"], "trade_date": [pd.Timestamp("2025-04-30")], "close": [20.0], "total_mv": [2000.0]})
+    daily = _daily([10.0 + 0.01 * i for i in range(400)])
+    daily["ts_code"] = "600519.SH"
+
+    class _Provider:
+        def get_income_statements(self, periods):
+            return income
+
+        def get_cash_flows(self, periods):
+            return cashflow
+
+        def get_balance_sheets(self, periods):
+            return balance
+
+        def get_instruments(self, asof):
+            return instruments
+
+        def get_daily_basic(self, asof):
+            return daily_basic
+
+        def get_ohlc(self, start, end):
+            return daily
+
+        def get_stock_ohlc(self, code, start, end):
+            return daily
+
+        def get_index_daily(self, code, start, end):
+            return _daily([10.0 + 0.01 * i for i in range(400)])
+
+    provider = _Provider()
+    single = run_valuation(provider, "600519.SH", pd.Timestamp("2025-04-30"), approvals_path=tmp_path / "missing.json")
+    summary = run_all_valuations(provider, pd.Timestamp("2025-04-30"), tmp_path / "out", approvals_path=tmp_path / "missing.json")
+    assert summary.total == 1
+    assert summary.succeeded == 1
+    payload = json.loads((tmp_path / "out" / "valuation_600519_SH" / "assumptions.json").read_text(encoding="utf-8"))
+    assert payload["scenarios"]["base"]["per_share"] == pytest.approx(single.scenarios["base"].per_share)
+

@@ -21,9 +21,11 @@ from valuation.fallbacks import (
     load_approvals,
     resolve_input,
 )
-from valuation.model import DcfInputs
+from valuation.discount import RATE_CAP, RATE_FLOOR
+from valuation.model import FADE_DECAY, GROWTH_CAP, DcfInputs, OperatingInputs, RimInputs, cap_growth, fade_path
 
-TEMPLATES = ("fcfe", "net_income")
+TEMPLATES = ("fcff", "rim", "fcfe", "net_income")
+OPERATING_CASH_RATIO = 0.02
 
 # 退出倍数只留给交叉校验，不进入 Gordon 主估值。
 FALLBACK_EXIT_PS = 2.0
@@ -44,6 +46,9 @@ class ValuationConfig:
     bear_perpetuity_spread: float = -0.01  # 情景设计，不是财报估计
     bull_perpetuity_spread: float = 0.005
     min_industry_peers: int = 5
+    operating_cash_ratio: float = OPERATING_CASH_RATIO
+    growth_cap: float = GROWTH_CAP
+    fade_decay: float = FADE_DECAY
 
 
 @dataclass(frozen=True)
@@ -74,6 +79,17 @@ class CompanyFundamentals:
     margin_low: float | None = None
     margin_high: float | None = None
     margin_samples: int = 0
+    noa: float | None = None
+    excess_cash: float | None = None
+    interest_debt: float | None = None
+    minority_interest: float | None = None
+    nopat_margin: float | None = None
+    sales_to_capital: float | None = None
+    book_equity: float | None = None
+    revenue_growth_median: float | None = None
+    revenue_growth_p25: float | None = None
+    revenue_growth_p75: float | None = None
+    roe_latest: float | None = None
 
 
 @dataclass(frozen=True)
@@ -141,7 +157,15 @@ class DerivedInputs:
     stable_roe: float | None
     stable_cash_conversion: float | None
     fallbacks: tuple[FallbackItem, ...] = ()
-    template: str = "fcfe"
+    template: str = "fcff"
+    noa: float | None = None
+    sales_to_capital: float | None = None
+    excess_cash: float | None = None
+    interest_debt: float | None = None
+    minority_interest: float | None = None
+    book_equity: float | None = None
+    roe_start: float | None = None
+    roe_terminal: float | None = None
 
     @property
     def pending(self) -> tuple[FallbackItem, ...]:
@@ -151,16 +175,36 @@ class DerivedInputs:
     def complete(self) -> bool:
         if self.pending:
             return False
-        required = (
-            self.revenue_base,
-            self.growth_start,
-            self.margin_start,
-            self.margin_terminal,
-            self.cash_conversion,
-            self.shares,
-            self.stable_cash_conversion,
-        )
+        if self.template == "rim":
+            required = (self.book_equity, self.roe_start, self.roe_terminal, self.growth_start, self.shares)
+        elif self.template == "fcff":
+            required = (
+                self.revenue_base,
+                self.growth_start,
+                self.margin_start,
+                self.margin_terminal,
+                self.sales_to_capital,
+                self.noa,
+                self.excess_cash,
+                self.interest_debt,
+                self.minority_interest,
+                self.shares,
+            )
+        else:
+            required = (
+                self.revenue_base,
+                self.growth_start,
+                self.margin_start,
+                self.margin_terminal,
+                self.cash_conversion,
+                self.shares,
+                self.stable_cash_conversion,
+            )
         if any(value is None for value in required):
+            return False
+        if self.template == "fcff" and (self.noa <= 0 or self.sales_to_capital <= 0 or self.revenue_base <= 0):
+            return False
+        if self.template == "rim" and (self.book_equity <= 0 or self.roe_start <= 0 or self.roe_terminal <= 0):
             return False
         if self.revenue_base <= 0 or self.shares <= 0 or self.discount_rate <= 0:
             return False
@@ -168,8 +212,41 @@ class DerivedInputs:
             return False
         return True
 
+    def to_operating(self) -> OperatingInputs | None:
+        if self.template != "fcff" or not self.complete:
+            return None
+        return OperatingInputs(
+            revenue_base=float(self.revenue_base),
+            noa_base=float(self.noa),
+            sales_to_capital=float(self.sales_to_capital),
+            margin_start=float(self.margin_start),
+            margin_terminal=float(self.margin_terminal),
+            growth_start=float(self.growth_start),
+            perpetuity_growth=float(self.perpetuity_growth),
+            forecast_years=int(self.forecast_years),
+            discount_rate=float(self.discount_rate),
+            excess_cash=float(self.excess_cash),
+            interest_debt=float(self.interest_debt),
+            minority_interest=float(self.minority_interest),
+            shares=float(self.shares),
+        )
+
+    def to_rim(self) -> RimInputs | None:
+        if self.template != "rim" or not self.complete:
+            return None
+        return RimInputs(
+            book_equity=float(self.book_equity),
+            roe_start=float(self.roe_start),
+            roe_terminal=float(self.roe_terminal),
+            growth_start=float(self.growth_start),
+            perpetuity_growth=float(self.perpetuity_growth),
+            forecast_years=int(self.forecast_years),
+            discount_rate=float(self.discount_rate),
+            shares=float(self.shares),
+        )
+
     def to_dcf(self) -> DcfInputs | None:
-        if not self.complete:
+        if self.template in {"fcff", "rim"} or not self.complete:
             return None
         return DcfInputs(
             revenue_base=float(self.revenue_base),
@@ -191,14 +268,26 @@ class DerivedInputs:
 
 
 def select_template(fundamentals: CompanyFundamentals) -> str:
-    """金融业（银行/保险/证券）资本结构特殊，用净利润模板；其余用 FCFE。"""
+    """金融业用剩余收益。其余用企业自由现金流，再桥接到归母股权。"""
     if fundamentals.comp_type in FINANCIAL_COMP_TYPES:
-        return "net_income"
-    return "fcfe"
+        return "rim"
+    return "fcff"
+
+
+def competitive_margin(discount_rate: float, sales_to_capital: float | None) -> float | None:
+    """终值净经营利润率使增量资本回报率等于折现率，且不超过 100%。"""
+    if sales_to_capital is None or sales_to_capital <= 0 or discount_rate <= 0:
+        return None
+    return min(1.0, float(discount_rate) / float(sales_to_capital))
+
+
+def clamp_discount(rate: float) -> float:
+    """熊市和牛市的点差加减之后，再统一夹回 6%–15%。"""
+    return min(RATE_CAP, max(RATE_FLOOR, float(rate)))
 
 
 def cagr(first: float, last: float, years: float) -> float | None:
-    if first is None or last is None or first <= 0 or years <= 0:
+    if first is None or last is None or first <= 0 or last <= 0 or years <= 0:
         return None
     return float((last / first) ** (1.0 / years) - 1.0)
 
@@ -252,16 +341,8 @@ def derive_base_inputs(
     template = select_template(fundamentals)
     code = fundamentals.ts_code
     items: list[FallbackItem] = []
-
-    revenue, revenue_item = resolve_input(
-        "revenue_base",
-        fundamentals.revenue_ttm,
-        reason="TTM 收入无法计算。没有另一条收入口径可以代替。",
-        proposed=None,
-        ts_code=code,
-        approvals=approvals,
-    )
-    _keep(items, revenue_item)
+    rate = clamp_discount(discount_rate)
+    perpetuity = _capped_growth(config.perpetuity_growth, rate)
 
     shares, shares_item = resolve_input(
         "shares",
@@ -272,11 +353,9 @@ def derive_base_inputs(
         approvals=approvals,
     )
     _keep(items, shares_item)
-
-    growth_model = fundamental_growth(fundamentals.equity_reinvestment_rate, fundamentals.roe_for_growth)
     growth, growth_item = resolve_input(
         "growth_start",
-        growth_model,
+        cap_growth(_scenario_growth(fundamentals, "median"), config.growth_cap),
         reason=_growth_reason(fundamentals),
         proposed=fundamentals.revenue_cagr_5y,
         ts_code=code,
@@ -284,59 +363,103 @@ def derive_base_inputs(
     )
     _keep(items, growth_item)
 
+    if template == "rim":
+        return _derive_rim(fundamentals, industry, config, approvals, items, shares, growth, rate, perpetuity)
+
+    revenue, revenue_item = resolve_input(
+        "revenue_base",
+        fundamentals.revenue_ttm,
+        reason="TTM 收入无法计算。没有另一条收入口径可以代替。",
+        proposed=None,
+        ts_code=code,
+        approvals=approvals,
+    )
+    _keep(items, revenue_item)
     margin_start, margin_item = resolve_input(
         "margin_start",
-        fundamentals.margin_ttm,
-        reason="TTM 净利率无法计算。不用 10%，也不用行业中位数。",
-        proposed=fundamentals.margin_mean_5y,
+        fundamentals.nopat_margin,
+        reason="税后经营利润率无法计算。不用归母净利率代替，也不用 25% 的税率顶上。",
+        proposed=None,
         ts_code=code,
         approvals=approvals,
     )
     _keep(items, margin_item)
-
-    terminal_model = _terminal_margin(fundamentals.margin_ttm, fundamentals.margin_mean_5y)
-    margin_terminal, terminal_item = resolve_input(
-        "margin_terminal",
-        terminal_model,
-        reason=_terminal_margin_reason(fundamentals),
-        proposed=_terminal_margin_proposal(fundamentals),
+    noa, noa_item = resolve_input(
+        "noa",
+        fundamentals.noa,
+        reason="净经营资产无法计算。缺归母净资产、超额现金或有息负债时不编造。",
+        proposed=None,
         ts_code=code,
         approvals=approvals,
     )
-    _keep(items, terminal_item)
-
-    conversion, conversion_item = _resolve_conversion(fundamentals, template, approvals)
-    _keep(items, conversion_item)
-
-    stable_roe, stable_conv, stable_item = _resolve_stable(
-        fundamentals,
-        config.perpetuity_growth,
-        approvals,
+    _keep(items, noa_item)
+    sales, sales_item = resolve_input(
+        "sales_to_capital",
+        fundamentals.sales_to_capital,
+        reason="近五年凑不出收入 / 净经营资产，销售资本比无法计算。",
+        proposed=None,
+        ts_code=code,
+        approvals=approvals,
     )
-    _keep(items, stable_item)
-
-    perpetuity = _capped_growth(config.perpetuity_growth, discount_rate)
-    if stable_roe is not None and stable_roe > 0:
-        stable_conv = stable_cash_conversion(perpetuity, stable_roe)
+    _keep(items, sales_item)
+    excess, excess_item = resolve_input(
+        "excess_cash",
+        fundamentals.excess_cash,
+        reason="超额现金无法计算。货币资金和收入缺一项就不把空值写成 0。",
+        proposed=None,
+        ts_code=code,
+        approvals=approvals,
+    )
+    _keep(items, excess_item)
+    debt, debt_item = resolve_input(
+        "interest_debt",
+        fundamentals.interest_debt,
+        reason="有息负债无法从资产负债表确认。",
+        proposed=None,
+        ts_code=code,
+        approvals=approvals,
+    )
+    _keep(items, debt_item)
+    minority, minority_item = resolve_input(
+        "minority_interest",
+        fundamentals.minority_interest,
+        reason="少数股东权益无法确认。",
+        proposed=None,
+        ts_code=code,
+        approvals=approvals,
+    )
+    _keep(items, minority_item)
+    margin_terminal = competitive_margin(rate, sales)
+    if margin_terminal is None and sales is not None:
+        _keep(
+            items,
+            FallbackItem(field="margin_terminal", reason="折现率或销售资本比不足，终值经营利润率无法计算。", proposed=None),
+        )
 
     return DerivedInputs(
         revenue_base=revenue,
         growth_start=growth,
-        growth_terminal=_capped_growth(config.terminal_growth, discount_rate),
+        growth_terminal=perpetuity,
         margin_start=margin_start,
         margin_terminal=margin_terminal,
-        cash_conversion=conversion,
+        cash_conversion=None,
         forecast_years=config.forecast_years,
-        discount_rate=discount_rate,
-        exit_multiple=_exit_multiple(industry, "pe" if template == "net_income" else config.exit_basis),
-        exit_basis="pe" if template == "net_income" else config.exit_basis,
+        discount_rate=rate,
+        exit_multiple=_exit_multiple(industry, config.exit_basis),
+        exit_basis=config.exit_basis,
         shares=shares,
         terminal_method="gordon",
         perpetuity_growth=perpetuity,
-        stable_roe=stable_roe,
-        stable_cash_conversion=stable_conv,
+        stable_roe=fundamentals.roe_median,
+        stable_cash_conversion=None,
         fallbacks=tuple(items),
         template=template,
+        noa=noa,
+        sales_to_capital=sales,
+        excess_cash=excess,
+        interest_debt=debt,
+        minority_interest=minority,
+        book_equity=fundamentals.book_equity,
     )
 
 
@@ -346,39 +469,95 @@ def derive_scenarios(
     config: ValuationConfig,
     industry: IndustryStats | None = None,
 ) -> dict[str, DerivedInputs]:
-    """熊/牛的增速和净利率用本公司历史低位/高位。折现率和永续增速的点差是情景设计。"""
+    """熊/牛用收入增速的第 25、75 分位，再夹到 30%。折现率点差加减后重新夹取。"""
     bear = _scenario(
         base,
         fundamentals,
         config,
         industry,
-        growth=fundamentals.revenue_growth_low,
+        growth=cap_growth(_scenario_growth(fundamentals, "p25"), config.growth_cap),
         growth_samples=fundamentals.revenue_growth_samples,
         growth_field="bear_growth_start",
-        margin=fundamentals.margin_low,
-        margin_samples=fundamentals.margin_samples,
-        margin_field="bear_margin_terminal",
-        discount=base.discount_rate + config.bear_discount_spread,
+        discount=clamp_discount(base.discount_rate + config.bear_discount_spread),
         perpetuity_target=max(0.0, config.perpetuity_growth + config.bear_perpetuity_spread),
         exit_quantile="p25",
     )
-    bull_discount = max(0.01, base.discount_rate + config.bull_discount_spread)
     bull = _scenario(
         base,
         fundamentals,
         config,
         industry,
-        growth=fundamentals.revenue_growth_high,
+        growth=cap_growth(_scenario_growth(fundamentals, "p75"), config.growth_cap),
         growth_samples=fundamentals.revenue_growth_samples,
         growth_field="bull_growth_start",
-        margin=fundamentals.margin_high,
-        margin_samples=fundamentals.margin_samples,
-        margin_field="bull_margin_terminal",
-        discount=bull_discount,
+        discount=clamp_discount(base.discount_rate + config.bull_discount_spread),
         perpetuity_target=config.perpetuity_growth + config.bull_perpetuity_spread,
         exit_quantile="p75",
     )
     return {"bear": bear, "base": base, "bull": bull}
+
+
+def _derive_rim(fundamentals, industry, config, approvals, items, shares, growth, rate, perpetuity):
+    code = fundamentals.ts_code
+    book, book_item = resolve_input(
+        "book_equity",
+        fundamentals.book_equity,
+        reason=fundamentals.roe_reason or "归属母公司股东权益无法计算，剩余收益没有锚。",
+        proposed=None,
+        ts_code=code,
+        approvals=approvals,
+    )
+    _keep(items, book_item)
+    roe_start, start_item = resolve_input(
+        "roe_start",
+        fundamentals.roe_latest,
+        reason=fundamentals.roe_reason or "最近年度 ROE 无法计算。",
+        proposed=None,
+        ts_code=code,
+        approvals=approvals,
+    )
+    _keep(items, start_item)
+    roe_terminal, terminal_item = resolve_input(
+        "roe_terminal",
+        fundamentals.roe_median if fundamentals.roe_median is not None and fundamentals.roe_median > 0 else None,
+        reason=_stable_reason(fundamentals),
+        proposed=None,
+        ts_code=code,
+        approvals=approvals,
+    )
+    _keep(items, terminal_item)
+    return DerivedInputs(
+        revenue_base=fundamentals.revenue_ttm,
+        growth_start=growth,
+        growth_terminal=perpetuity,
+        margin_start=roe_start,
+        margin_terminal=roe_terminal,
+        cash_conversion=None,
+        forecast_years=config.forecast_years,
+        discount_rate=rate,
+        exit_multiple=_exit_multiple(industry, "pe"),
+        exit_basis="pe",
+        shares=shares,
+        terminal_method="gordon",
+        perpetuity_growth=perpetuity,
+        stable_roe=roe_terminal,
+        stable_cash_conversion=None,
+        fallbacks=tuple(items),
+        template="rim",
+        book_equity=book,
+        roe_start=roe_start,
+        roe_terminal=roe_terminal,
+    )
+
+
+def _scenario_growth(fundamentals: CompanyFundamentals, which: str) -> float | None:
+    if fundamentals.revenue_growth_samples < SCENARIO_MIN_SAMPLES:
+        return None
+    if which == "p25":
+        return fundamentals.revenue_growth_p25 if fundamentals.revenue_growth_p25 is not None else fundamentals.revenue_growth_low
+    if which == "p75":
+        return fundamentals.revenue_growth_p75 if fundamentals.revenue_growth_p75 is not None else fundamentals.revenue_growth_high
+    return fundamentals.revenue_growth_median
 
 
 def _scenario(
@@ -390,14 +569,12 @@ def _scenario(
     growth: float | None,
     growth_samples: int,
     growth_field: str,
-    margin: float | None,
-    margin_samples: int,
-    margin_field: str,
     discount: float,
     perpetuity_target: float,
     exit_quantile: str,
 ) -> DerivedInputs:
-    fallbacks = [item for item in base.fallbacks if item.field not in {"growth_start", "margin_terminal"}]
+    del fundamentals
+    fallbacks = [item for item in base.fallbacks if item.field != "growth_start"]
     growth_start = growth if growth_samples >= SCENARIO_MIN_SAMPLES and growth is not None else None
     if growth_start is None:
         fallbacks.append(
@@ -405,35 +582,20 @@ def _scenario(
                 field=growth_field,
                 reason=(
                     f"本公司历史年度收入增速只有 {growth_samples} 个样本，少于 {SCENARIO_MIN_SAMPLES} 个，"
-                    "熊/牛增速无法计算。不再用全局倍数去改基准增速。"
-                ),
-                proposed=None,
-            )
-        )
-    margin_terminal = margin if margin_samples >= SCENARIO_MIN_SAMPLES and margin is not None else None
-    if margin_terminal is None:
-        fallbacks.append(
-            FallbackItem(
-                field=margin_field,
-                reason=(
-                    f"本公司历史年度净利率只有 {margin_samples} 个样本，少于 {SCENARIO_MIN_SAMPLES} 个，"
-                    "熊/牛净利率无法计算。不再用行业分位或全局倍数。"
+                    "熊/牛增速无法计算。不再用单年最高或最低增速。"
                 ),
                 proposed=None,
             )
         )
     perpetuity = min(perpetuity_target, discount - 0.01)
-    stable_conv = base.stable_cash_conversion
-    if base.stable_roe is not None and base.stable_roe > 0:
-        stable_conv = stable_cash_conversion(perpetuity, base.stable_roe)
+    margin_terminal = competitive_margin(discount, base.sales_to_capital) if base.template == "fcff" else base.margin_terminal
     return replace(
         base,
         growth_start=growth_start,
-        growth_terminal=_capped_growth(config.terminal_growth, discount),
+        growth_terminal=perpetuity,
         margin_terminal=margin_terminal,
         discount_rate=discount,
         perpetuity_growth=perpetuity,
-        stable_cash_conversion=stable_conv,
         exit_multiple=_exit_multiple(industry, base.exit_basis, quantile=exit_quantile),
         fallbacks=tuple(fallbacks),
     )
@@ -524,14 +686,12 @@ def _stable_reason(fundamentals: CompanyFundamentals) -> str:
 
 
 def _growth_reason(fundamentals: CompanyFundamentals) -> str:
-    if fundamental_growth(fundamentals.equity_reinvestment_rate, fundamentals.roe_for_growth) is not None:
+    if fundamentals.revenue_growth_samples >= SCENARIO_MIN_SAMPLES and _scenario_growth(fundamentals, "median") is not None:
         return ""
-    parts: list[str] = []
-    if fundamentals.equity_reinvestment_rate is None:
-        parts.append(fundamentals.reinvestment_reason or "股权再投资率无法计算。")
-    if fundamentals.roe_for_growth is None:
-        parts.append(fundamentals.roe_reason or "ROE 无法计算。没有编造股东权益。")
-    parts.append("起始增速 = 股权再投资率 × ROE。缺了其中一项就不能算，不用行业中位数，也不用 2.5%。")
+    parts = [
+        f"近五年年度收入增速只有 {fundamentals.revenue_growth_samples} 个样本，少于 {SCENARIO_MIN_SAMPLES} 个。",
+        "起始增速用中位数，不用单年极值，也不用股权再投资率去代替收入增速。",
+    ]
     if fundamentals.revenue_cagr_5y is None:
         parts.append("本公司收入复合增速也算不出，建议兜底留空。")
     else:

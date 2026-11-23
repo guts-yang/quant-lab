@@ -17,6 +17,10 @@ BALANCE_COLUMNS = [
     "equity",
     "total_assets",
     "total_liab",
+    "cash",
+    "trad_asset",
+    "interest_debt",
+    "minority_interest",
     "report_type",
     "comp_type",
 ]
@@ -29,15 +33,25 @@ INCOME_COLUMNS = [
     "total_revenue",
     "n_income_attr",
     "basic_eps",
+    "operate_profit",
+    "fin_exp",
+    "income_tax",
+    "total_profit",
     "report_type",
     "comp_type",
 ]
+_DEBT_SOURCES = ("st_borr", "lt_borr", "bond_payable", "non_cur_liab_due_1y")
 CASHFLOW_COLUMNS = [
     "ts_code",
     "ann_date",
     "end_date",
     "ocf",
     "capex",
+    "depreciation",
+    "disposal",
+    "debt_issued",
+    "debt_repaid",
+    "delta_nwc",
     "report_type",
     "comp_type",
 ]
@@ -119,6 +133,10 @@ def normalize_balance_sheet(raw: pd.DataFrame | None) -> pd.DataFrame:
             "equity": _number_column(raw, equity_name),
             "total_assets": _number_column(raw, "total_assets"),
             "total_liab": _number_column(raw, "total_liab"),
+            "cash": _number_column(raw, "money_cap"),
+            "trad_asset": _number_column(raw, "trad_asset"),
+            "interest_debt": _sum_present(raw, list(_DEBT_SOURCES)),
+            "minority_interest": _number_column(raw, "minority_int"),
             "report_type": raw["report_type"].map(_code) if "report_type" in raw.columns else None,
             "comp_type": raw["comp_type"].map(_code) if "comp_type" in raw.columns else None,
         }
@@ -138,6 +156,10 @@ def normalize_income_statement(raw: pd.DataFrame | None) -> pd.DataFrame:
             "total_revenue": _number_column(raw, "total_revenue"),
             "n_income_attr": _number_column(raw, "n_income_attr_p"),
             "basic_eps": _number_column(raw, "basic_eps"),
+            "operate_profit": _number_column(raw, "operate_profit"),
+            "fin_exp": _number_column(raw, "fin_exp"),
+            "income_tax": _number_column(raw, "income_tax"),
+            "total_profit": _number_column(raw, "total_profit"),
             "report_type": raw["report_type"].map(_code) if "report_type" in raw.columns else None,
             "comp_type": raw["comp_type"].map(_code) if "comp_type" in raw.columns else None,
         }
@@ -146,7 +168,12 @@ def normalize_income_statement(raw: pd.DataFrame | None) -> pd.DataFrame:
 
 
 def normalize_cash_flow(raw: pd.DataFrame | None) -> pd.DataFrame:
-    """现金流量表归一。capex 取购建固定资产、无形资产和其他长期资产支付的现金。"""
+    """现金流量表归一。capex 取购建长期资产支付的现金。
+
+    净资本开支还要折旧和处置收回。营运资本变动用间接法附注：
+    存货减少、经营性应收减少、经营性应付增加都是现金来源，取相反数才是营运资本增加。
+    净债务发行用取得借款、发行债券和偿还债务。缺一列就留空，不把空值写成 0。
+    """
     if raw is None or raw.empty:
         return _blank_frame(CASHFLOW_COLUMNS)
     out = pd.DataFrame(
@@ -156,11 +183,31 @@ def normalize_cash_flow(raw: pd.DataFrame | None) -> pd.DataFrame:
             "end_date": _to_datetime(raw["end_date"]),
             "ocf": _number_column(raw, "n_cashflow_act"),
             "capex": _number_column(raw, "c_pay_acq_const_fiolta"),
+            "depreciation": _number_column(raw, "depr_fa_coga_dpba"),
+            "disposal": _number_column(raw, "n_recp_disp_fiolta"),
+            "debt_issued": _sum_present(raw, ["c_recp_borrow", "proc_issue_bonds"]),
+            "debt_repaid": _number_column(raw, "c_prepay_amt_borr"),
+            "delta_nwc": _working_capital_increase(raw),
             "report_type": raw["report_type"].map(_code) if "report_type" in raw.columns else None,
             "comp_type": raw["comp_type"].map(_code) if "comp_type" in raw.columns else None,
         }
     )
     return out.reset_index(drop=True)
+
+
+def _sum_present(frame: pd.DataFrame, names: list[str]) -> pd.Series:
+    """把出现过的数值相加。一行里这些字段全空时保持空值。"""
+    parts = pd.DataFrame({name: _number_column(frame, name) for name in names})
+    total = parts.sum(axis=1, min_count=1)
+    return total.astype("Float64")
+
+
+def _working_capital_increase(frame: pd.DataFrame) -> pd.Series:
+    """间接法三项齐了才计算营运资本增加额。"""
+    names = ["decr_inventories", "decr_oper_payable", "incr_oper_payable"]
+    parts = pd.DataFrame({name: _number_column(frame, name) for name in names})
+    cash_released = parts.sum(axis=1, min_count=len(names))
+    return (-cash_released).astype("Float64")
 
 
 def normalize_indicator(raw: pd.DataFrame | None) -> pd.DataFrame:

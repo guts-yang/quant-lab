@@ -29,12 +29,13 @@ from charts import (
     margin_frame,
     present_value_frame,
     price_value_lines,
-    quoted_price,
     revenue_frame,
+    scenario_value_chart_frame,
+    scenario_value_chart_spec,
+    scenario_value_panels,
     security_label,
     sensitivity_frame,
     skipped_value_note,
-    value_frame,
 )
 from labels import FACTOR_LABELS, MISSING, factor_rows, format_score, holdings_view, pool_view, reason_label, rejected_view
 from load import (
@@ -424,30 +425,55 @@ def _render_valuations() -> None:
         st.markdown(run.report)
 
 
+def _render_scenario_values(run) -> None:
+    """熊市、基准、牛市各一张价值对照。没有每股价值的情景留空，并写明无法计算。"""
+    panels = scenario_value_panels(run.scenarios, run.assumptions)
+    if panels.empty:
+        st.caption(skipped_value_note(run.assumptions))
+        return
+    st.subheader("价值对照")
+    if panels["每股价值"].isna().any():
+        st.caption("没有每股价值的情景写无法计算。")
+    slots = st.columns(3)
+    for slot, record in zip(slots, panels.to_dict(orient="records")):
+        _render_one_scenario_value(slot, record)
+
+
+def _render_one_scenario_value(slot, record: dict) -> None:
+    label = str(record["情景"])
+    value = record["每股价值"]
+    price = record["现价"]
+    growth = record["起始增速"]
+    missing_value = pd.isna(value)
+    missing_price = pd.isna(price)
+    missing_growth = pd.isna(growth)
+    with slot:
+        st.markdown(f"**{label}**")
+        frame = scenario_value_chart_frame(
+            label,
+            None if missing_value else value,
+            None if missing_price else price,
+        )
+        if frame.empty:
+            st.info("无法计算")
+        else:
+            # 把单行数值直接写进图层 values：若拆成两个 DataFrame，Streamlit 1.50 切换股票更新多数据集哈希会画成 0 空轴；
+            # 若走顶层 Arrow 表，同列结构的单行表在前端 Quiver.hash 相同也会沿用上一只股票的旧值。
+            st.vega_lite_chart(spec=scenario_value_chart_spec(frame), use_container_width=True)
+        notes: list[str] = []
+        if not missing_growth:
+            notes.append(f"起始增速 {float(growth):.1%}")
+        elif missing_value:
+            notes.append("起始增速缺失")
+        if not missing_value and not missing_price:
+            notes.append(f"横线是现价 {float(price):.2f} 元/股")
+        if notes:
+            st.caption("。".join(notes) + "。")
+
+
 def _render_valuation_charts(run) -> None:
     _render_price_history(run)
-    values = value_frame(run.scenarios, run.assumptions)
-    if values.empty:
-        st.caption(skipped_value_note(run.assumptions))
-    else:
-        st.subheader("价值对照")
-        bars = (
-            alt.Chart(values)
-            .mark_bar()
-            .encode(
-                x=alt.X("情景:N", sort=list(values["情景"]), title=None, axis=alt.Axis(labelAngle=0)),
-                y=alt.Y("每股价值:Q", title="元/股"),
-                tooltip=["情景", alt.Tooltip("每股价值:Q", format=".2f", title="元/股")],
-            )
-        )
-        price = quoted_price(run.assumptions)
-        chart = bars
-        if price is not None:
-            rule = alt.Chart(pd.DataFrame({"现价": [price]})).mark_rule(strokeDash=[6, 3]).encode(y="现价:Q")
-            chart = bars + rule
-        st.altair_chart(chart.properties(height=280), use_container_width=True)
-        if price is not None:
-            st.caption(f"横线是现价 {price:.2f} 元/股。")
+    _render_scenario_values(run)
 
     present = present_value_frame(run.scenarios, run.assumptions)
     if not present.empty:
