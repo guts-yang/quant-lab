@@ -1,6 +1,6 @@
 # quant-lab
 
-A 股研究记录。从 T-1 数据取出截面，完成排雷、打分、回测和 DCF 估值，并可以把排名清单交给 PTrade。研究进程不下单。
+A 股研究记录。从 T-1 数据取出截面，完成排雷、打分、回测和 DCF 估值，并可以把排名清单交给 PTrade。另有创业板 / 纳指 ETF 的 14:50 动量轮动。研究进程不下单。
 
 ![中国移动 DCF 估值](docs/assets/china-mobile-dcf-20261110.svg)
 
@@ -8,11 +8,9 @@ A 股研究记录。从 T-1 数据取出截面，完成排雷、打分、回测�
 
 ## 中国移动这张图怎么来的
 
-估值只用已经公告的财务报表。TTM 收入 10,358.2 亿，归母净利 1,279.4 亿，FCF 1,140.3 亿，净利率 12.4%，近 5 年现金转换率中位数 92.7%。基准折现率 6.00%，由无风险利率 1.80%、β 0.50 和 5.5% 股权风险溢价算出，并落在 6%–15% 的夹取区间里。
+估值只用已经公告的财务报表。TTM 收入 10,358.2 亿，归母净利 1,279.4 亿，FCF 1,140.3 亿。基准折现率 6.00%。起始增速要等再投资率算出来才能写入；熊市、牛市用已经公告的历史增速，所以这两列有每股价值。牛市终值约占股权价值 85%。口径见 [DCF 估值说明](docs/valuation/dcf_methodology.md)。
 
-起始增速等于股权再投资率乘以 ROE。配对 ROE 是 10.0%，但净资本开支、运营资本变动和净债务发行还不齐，再投资率无法计算。模型记下本公司 5 年收入复合增速 6.5% 作为建议兜底；写入审核文件之前，这个数不进入基准估值。熊市和牛市使用已经公告的历史增速区间，所以这两列有每股价值。牛市终值占股权价值约 85%，读 306.70 元时要连同永续假设一起看。
-
-口径写在 [DCF 估值说明](docs/valuation/dcf_methodology.md)。重新计算一只股票：
+重新计算一只股票：
 
 ```bash
 python -m valuation.run --code 600941.SH --asof YYYYMMDD
@@ -24,8 +22,10 @@ python -m valuation.run --code 600941.SH --asof YYYYMMDD
 - **排雷。** 财务数字按实际公告日进入股票池：优先 `f_ann_date`，否则 `ann_date`。去掉上市未满 180 天、已退市、ST、名称含「退」、全天停牌、成交不足、没有可用资产负债表、净资产不为正、商誉过高、负债率过高、最近年报扣非为负的股票。名称用截面日的 `namechange`。
 - **打分。** 只在排雷后的股票里做截面百分位。质量 40%（扣非 ROE、ROIC、毛利率波动），价值 30%（扣非利润 / 总市值、净资产 / 总市值、股息率），成长 30%（单季扣非同比、单季营收同比、披露后开盘跳空）。毛利率波动越低越好。默认取出综合分最高的 5–8 只。
 - **回测。** 月末调仓，跌出前 15 名卖出。日频使用 8% 硬止损和 2 倍 ATR 移动止损。沪深 300 跌破 20 日或 60 日均线时总仓位降到 50%，两条都跌破降到 30%。初始资金 4 万元，计入卖出印花税、最低 5 元佣金和买卖滑点。
-- **展示。** `strategy.publish` 把一天的结果写进 `web/snapshots/`。Streamlit 只读已发布文件，不读 token。估值、回测、研究结论和交易清单在同一页按目录显示。
-- **交给 PTrade。** `ptrade/export_book.py` 写出排名清单。`fundamental_low_turnover.py` 在客户端里做整手调仓、止损和涨跌停保护；`hs300_tenths_ladder.py` 只交易沪深 300 ETF（510300.SS）。终端手册在 [`docs/ptrade/`](docs/ptrade/)。
+- **展示。** `strategy.publish` 把一天的结果写进 `web/snapshots/`。Streamlit 只读已发布文件。估值、回测、研究结论、交易清单和「ETF 轮动」在同一页。
+- **ETF 轮动。** 每个交易日 14:50 比较创业板 ETF（159915.SZ）、纳指 ETF（513100.SS）和上证指数近 21 个交易日涨幅。创业板或纳指严格领先且涨幅大于 0.1% 时满仓对应 ETF，否则空仓。`etf_momentum_rotation_5d.py` 每 5 个交易日才允许开仓或互换，转空仓仍当天执行。规则在 [策略说明](docs/ptrade/strategy/etf_momentum_rotation.md)。
+- **账户费用。** [config/account.yaml](config/account.yaml) 按账户名记下山西证券、平安证券的本金和佣金。`rate` 留空时按公示上限收费。
+- **交给 PTrade。** `export_book.py` 写出排名清单。`fundamental_low_turnover.py` 做整手调仓和止损；`hs300_tenths_ladder.py` 只交易沪深 300 ETF（510300.SS）。两只 ETF 轮动脚本频率选分钟。终端手册在 [`docs/ptrade/`](docs/ptrade/)。
 
 ## 命令
 
@@ -37,6 +37,7 @@ python -m strategy.publish --asof YYYYMMDD --top 8
 python -m backtest.engine --start YYYYMMDD --end YYYYMMDD
 python -m valuation.run --code 600941.SH --asof YYYYMMDD
 python -m ptrade.export_book --asof YYYYMMDD --top 8 --out fundamental_book.json
+python -m backtest.etf_rotation_5d_verify --account 山西证券
 streamlit run web/app.py
 ```
 
