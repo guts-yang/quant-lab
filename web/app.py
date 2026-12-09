@@ -619,6 +619,171 @@ def _render_books() -> None:
     )
 
 
+def _render_etf_rotation() -> None:
+    root = _HERE / "backtests" / "etf_rotation"
+    summary_path = root / "summary.json"
+    equity_path = root / "equity.parquet"
+    annual_path = root / "annual.parquet"
+    if not (summary_path.exists() and equity_path.exists() and annual_path.exists()):
+        st.info("还没有 ETF 轮动回测数据。请先在本机运行 python -m backtest.etf_rotation_verify --export-web。")
+        return
+
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    equity = pd.read_parquet(equity_path)
+    annual = pd.read_parquet(annual_path)
+    equity["trade_date"] = pd.to_datetime(equity["trade_date"])
+
+    st.subheader(summary.get("strategy") or "ETF 动量轮动回测")
+    st.caption(
+        f"区间：{summary['start_date']} ~ {summary['end_date']} | 回看窗口：{summary['lookback_label']} | "
+        f"双边佣金：万{summary['commission_ratio'] * 10000:g} | 动量阈值：{summary['min_momentum'] * 100:.1f}%"
+    )
+
+    latest = summary.get("latest_metrics") or {}
+    align = summary.get("align_metrics") or {}
+    c1, c2, c3, c4, c5 = st.columns(5)
+    c1.metric("全区间年化收益", f"{latest.get('cagr', 0.0) * 100:.2f}%")
+    c2.metric(f"至 {summary['align_end_date']} 年化", f"{align.get('cagr', 0.0) * 100:.2f}%", delta="原图 27.28%")
+    c3.metric("最大回撤", f"{latest.get('max_drawdown', 0.0) * 100:.2f}%")
+    c4.metric("夏普比率", f"{latest.get('sharpe', 0.0):.2f}")
+    c5.metric("卡玛比率", f"{latest.get('calmar', 0.0):.2f}")
+
+    # 策略原理：择时 / 买入 / 卖出时机说明
+    with st.expander("策略规则详解：择时、买入与卖出时机（点击收起/展开）", expanded=True):
+        st.markdown(
+            "**触发时点**：每个交易日 **14:50** 计算创业板 ETF（`159915.SZ`）、纳指 ETF（`513100.SS`）、上证指数（`000001.SS`）"
+            "三者的 **近 21 个交易日前复权涨幅**（`14:50 最新价 / 21 交易日前收盘价 - 1`）。"
+        )
+        t_col, b_col, s_col = st.columns(3)
+        with t_col:
+            st.markdown("##### 1. 择时机制（两道过滤网）")
+            st.markdown(
+                "- **横向相对择时**：上证指数仅做比较基准、不参与买入；一旦**上证指数涨幅排第一**，直接空仓。\n"
+                "- **纵向绝对择时**：即使某只 ETF 排第一，涨幅也必须**严格大于 `0.1%`**，否则判定无趋势，直接空仓。\n"
+                "- 只有同时满足「非上证领涨」且「第一名 `> 0.1%`」才进场。"
+            )
+        with b_col:
+            st.markdown("##### 2. 买入时机")
+            st.markdown(
+                "- **买创业板 ETF**：创业板涨幅严格最大且 `> 0.1%`，若当前未持有则满仓买入。\n"
+                "- **买纳指 ETF**：纳指涨幅严格最大且 `> 0.1%`，若当前未持有则满仓买入。\n"
+                "- 若已持有目标 ETF 则**保持不动**；目标涨停时跳过买入，按 100 份整手、3 位小数限价下单。"
+            )
+        with s_col:
+            st.markdown("##### 3. 卖出时机")
+            st.markdown(
+                "- **轮动换仓卖出**：持有 A 时，14:50 另一只 ETF B 反超为第一且 `> 0.1%`，则**先清仓 A、再满仓买 B**。\n"
+                "- **避险清仓卖出**：上证指数反超为第一，或三者最高涨幅回落至 `<= 0.1%`，全部清仓转为空仓现金。\n"
+                "- 不设固定止损线，依靠每日重算趋势实现动态止损；持仓跌停时顺延不强卖。"
+            )
+        st.caption("完整文字版说明已同步保存至 docs/ptrade/strategy/etf_momentum_rotation.md。")
+
+    # 1. 净值曲线对比（策略 vs 创业板ETF vs 纳指ETF vs 上证指数）
+    st.markdown("#### 净值曲线对比")
+    use_log = st.checkbox("使用对数坐标（推荐，便于观察长期复利）", value=True, key="etf_rot_log")
+    nav_long = equity.rename(
+        columns={
+            "equity": "轮动策略",
+            "cyb_nav": "创业板ETF (159915)",
+            "ndx_nav": "纳指ETF (513100)",
+            "sh_nav": "上证指数 (000001)",
+        }
+    ).melt(
+        id_vars=["trade_date"],
+        value_vars=["轮动策略", "创业板ETF (159915)", "纳指ETF (513100)", "上证指数 (000001)"],
+        var_name="标的",
+        value_name="净值",
+    )
+    y_scale = alt.Scale(type="log") if use_log else alt.Scale(type="linear")
+    nav_chart = (
+        alt.Chart(nav_long)
+        .mark_line(strokeWidth=2)
+        .encode(
+            x=alt.X("trade_date:T", title="日期"),
+            y=alt.Y("净值:Q", title="累计净值（首日=1.0）", scale=y_scale),
+            color=alt.Color("标的:N", title="曲线"),
+            tooltip=[
+                alt.Tooltip("trade_date:T", title="日期", format="%Y-%m-%d"),
+                alt.Tooltip("标的:N", title="标的"),
+                alt.Tooltip("净值:Q", title="净值", format=".3f"),
+            ],
+        )
+        .properties(height=360)
+        .interactive()
+    )
+    st.altair_chart(nav_chart, use_container_width=True)
+
+    # 2. 动态回撤曲线
+    st.markdown("#### 策略动态回撤")
+    dd_chart = (
+        alt.Chart(equity)
+        .mark_area(opacity=0.45, color="#d62728")
+        .encode(
+            x=alt.X("trade_date:T", title="日期"),
+            y=alt.Y("drawdown:Q", title="回撤", axis=alt.Axis(format="%")),
+            tooltip=[
+                alt.Tooltip("trade_date:T", title="日期", format="%Y-%m-%d"),
+                alt.Tooltip("drawdown:Q", title="回撤", format=".2%"),
+                alt.Tooltip("holding:N", title="当日持仓"),
+            ],
+        )
+        .properties(height=200)
+        .interactive()
+    )
+    st.altair_chart(dd_chart, use_container_width=True)
+
+    # 3. 年度收益率对比柱状图（实测 vs 原图）
+    st.markdown("#### 年度收益率对比（实测 vs 原图）")
+    ann_plot = annual[["year", "annual_return", "ref_return"]].copy()
+    ann_plot["year"] = ann_plot["year"].astype(str)
+    ann_long = ann_plot.rename(columns={"annual_return": "实测收益", "ref_return": "原图参考"}).melt(
+        id_vars=["year"],
+        value_vars=["实测收益", "原图参考"],
+        var_name="口径",
+        value_name="收益率",
+    ).dropna(subset=["收益率"])
+    bar_chart = (
+        alt.Chart(ann_long)
+        .mark_bar()
+        .encode(
+            x=alt.X("year:N", title="年份"),
+            xOffset="口径:N",
+            y=alt.Y("收益率:Q", title="年度收益率", axis=alt.Axis(format="%")),
+            color=alt.Color("口径:N", title="口径"),
+            tooltip=[
+                alt.Tooltip("year:N", title="年份"),
+                alt.Tooltip("口径:N", title="口径"),
+                alt.Tooltip("收益率:Q", title="收益率", format=".2%"),
+            ],
+        )
+        .properties(height=280)
+    )
+    st.altair_chart(bar_chart, use_container_width=True)
+
+    # 4. 持仓占比与逐年明细表
+    ratio = summary.get("holding_ratio") or {}
+    r1, r2, r3 = st.columns(3)
+    r1.metric("持有创业板 ETF 天数占比", f"{ratio.get('159915.SZ', 0.0) * 100:.1f}%")
+    r2.metric("持有纳指 ETF 天数占比", f"{ratio.get('513100.SS', 0.0) * 100:.1f}%")
+    r3.metric("空仓现金天数占比", f"{ratio.get('CASH', 0.0) * 100:.1f}%")
+
+    st.markdown("#### 逐年明细表")
+    table = pd.DataFrame(
+        {
+            "年份": annual["year"].astype(int),
+            "实测次数": annual["trades"].astype(int),
+            "原图次数": annual["ref_trades"].map(lambda v: "-" if pd.isna(v) else f"{int(v)}"),
+            "实测胜率": annual["win_rate"].map(lambda v: f"{v * 100:.2f}%"),
+            "原图胜率": annual["ref_win_rate"].map(lambda v: "-" if pd.isna(v) else f"{v * 100:.2f}%"),
+            "实测收益": annual["annual_return"].map(lambda v: f"{v * 100:.2f}%"),
+            "原图收益": annual["ref_return"].map(lambda v: "-" if pd.isna(v) else f"{v * 100:.2f}%"),
+            "实测均持(交易日)": annual["avg_hold_days"].map(lambda v: f"{v:.2f}"),
+            "原图均持(自然日)": annual["ref_avg_days"].map(lambda v: "-" if pd.isna(v) else f"{v:.2f}"),
+        }
+    )
+    st.dataframe(table, width="stretch", hide_index=True)
+
+
 def _choice_label(code: str, options: list[str], names: list[str]) -> str:
     name = names[options.index(code)] if code in options else ""
     return f"{code}  {name}".strip()
@@ -642,8 +807,8 @@ if snapshots:
     if snapshot.sample:
         st.warning("当前是示例数据，用来看页面长什么样。发布真实截面后，这个日期会从列表里消失。")
 
-holding_tab, reject_tab, backtest_tab, research_tab, valuation_tab, chan_tab, book_tab, about_tab = st.tabs(
-    ["候选持仓", "为什么没入选", "回测", "研究结论", "估值", "缠论", "交易清单", "这些数字怎么来的"]
+holding_tab, reject_tab, backtest_tab, etf_rot_tab, research_tab, valuation_tab, chan_tab, book_tab, about_tab = st.tabs(
+    ["候选持仓", "为什么没入选", "回测", "ETF 轮动", "研究结论", "估值", "缠论", "交易清单", "这些数字怎么来的"]
 )
 with holding_tab:
     if snapshot is None:
@@ -657,6 +822,8 @@ with reject_tab:
         _render_rejections(snapshot)
 with backtest_tab:
     _render_backtest()
+with etf_rot_tab:
+    _render_etf_rotation()
 with research_tab:
     _render_research()
 with valuation_tab:

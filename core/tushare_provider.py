@@ -19,6 +19,7 @@ from core.provider import (
     DAILY_BASIC_COLUMNS,
     DIVIDEND_COLUMNS,
     FACTOR_INDICATOR_COLUMNS,
+    FUND_ADJ_COLUMNS,
     INCOME_COLUMNS,
     INDICATOR_COLUMNS,
     INSTRUMENT_COLUMNS,
@@ -35,6 +36,7 @@ from core.provider import (
     normalize_daily_basic,
     normalize_dividends,
     normalize_factor_indicator,
+    normalize_fund_adj,
     normalize_income_statement,
     normalize_index_daily,
     normalize_indicator,
@@ -354,6 +356,62 @@ class TushareProvider:
         frame = normalize_index_daily(raw)
         _write(frame, path)
         return frame
+
+    def get_fund_daily(self, ts_code: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
+        """按代码和年份缓存场内 ETF 日线行情。"""
+        start = pd.Timestamp(start).normalize()
+        end = pd.Timestamp(end).normalize()
+        code = str(ts_code)
+        this_year = pd.Timestamp.today().year
+        frames: list[pd.DataFrame] = []
+        for year in range(start.year, end.year + 1):
+            path = self.cache_dir / "fund_daily" / f"{code}_{year}.parquet"
+            cached = _read_fresh(path, max_age_days=1) if year >= this_year else _read(path)
+            if cached is None:
+                raw = self._query(
+                    "fund_daily",
+                    ts_code=code,
+                    start_date=f"{year}0101",
+                    end_date=f"{year}1231",
+                    fields="ts_code,trade_date,open,high,low,close",
+                )
+                cached = normalize_ohlc(raw)
+                _write(cached, path)
+                time.sleep(self.pause_seconds)
+            frames.append(cached)
+        frame = _concat(frames, OHLC_COLUMNS)
+        if frame.empty:
+            return frame
+        dates = pd.to_datetime(frame["trade_date"], errors="coerce")
+        return frame.loc[dates.between(start, end)].sort_values("trade_date").reset_index(drop=True)
+
+    def get_fund_adj(self, ts_code: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
+        """按代码和年份缓存场内 ETF 复权因子。"""
+        start = pd.Timestamp(start).normalize()
+        end = pd.Timestamp(end).normalize()
+        code = str(ts_code)
+        this_year = pd.Timestamp.today().year
+        frames: list[pd.DataFrame] = []
+        for year in range(start.year, end.year + 1):
+            path = self.cache_dir / "fund_adj" / f"{code}_{year}.parquet"
+            cached = _read_fresh(path, max_age_days=1) if year >= this_year else _read(path)
+            if cached is None:
+                raw = self._query(
+                    "fund_adj",
+                    ts_code=code,
+                    start_date=f"{year}0101",
+                    end_date=f"{year}1231",
+                    fields="ts_code,trade_date,adj_factor",
+                )
+                cached = normalize_fund_adj(raw)
+                _write(cached, path)
+                time.sleep(self.pause_seconds)
+            frames.append(cached)
+        frame = _concat(frames, FUND_ADJ_COLUMNS)
+        if frame.empty:
+            return frame
+        dates = pd.to_datetime(frame["trade_date"], errors="coerce")
+        return frame.loc[dates.between(start, end)].sort_values("trade_date").reset_index(drop=True)
 
     def _financials(
         self,

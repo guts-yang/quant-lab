@@ -68,6 +68,7 @@ FACTOR_INDICATOR_COLUMNS = [
 BAR_COLUMNS = ["ts_code", "trade_date", "amount"]
 PRICE_COLUMNS = ["ts_code", "trade_date", "open", "pre_close"]
 OHLC_COLUMNS = ["ts_code", "trade_date", "open", "high", "low", "close"]
+FUND_ADJ_COLUMNS = ["ts_code", "trade_date", "adj_factor"]
 INDEX_DAILY_COLUMNS = ["ts_code", "trade_date", "close"]
 # total_mv 已换成元。Tushare daily_basic 原始单位是万元。
 DAILY_BASIC_COLUMNS = ["ts_code", "trade_date", "close", "total_mv"]
@@ -337,6 +338,18 @@ def normalize_bars(raw: pd.DataFrame | None) -> pd.DataFrame:
             "ts_code": raw["ts_code"].astype(str),
             "trade_date": _to_datetime(raw["trade_date"]),
             "amount": _number_column(raw, "amount"),
+        }
+    ).reset_index(drop=True)
+
+
+def normalize_fund_adj(raw: pd.DataFrame | None) -> pd.DataFrame:
+    if raw is None or raw.empty:
+        return _blank_frame(FUND_ADJ_COLUMNS)
+    return pd.DataFrame(
+        {
+            "ts_code": raw["ts_code"].astype(str),
+            "trade_date": _to_datetime(raw["trade_date"]),
+            "adj_factor": _number_column(raw, "adj_factor"),
         }
     ).reset_index(drop=True)
 
