@@ -1,0 +1,30 @@
+# 平安证券账户费用。改数字即可，回测和脚本通过 core.account.load_account("config/pingan_account.yaml") 读取。
+# 本页仅查询到沪深 A 股普通股票费率（1.035‰ = 0.001035，含净佣、规费和证管费）；
+# 最低佣金、ETF 费率等请以「我的-对账单」实际扣费为准后补充。
+
+broker: 平安证券
+as_of: "2026-12-09"
+source: 平安证券 App「佣金查询」
+capital: 20000
+currency: CNY
+
+fees:
+  # 沪深 A 股普通股票：深交所 1.035‰、上交所 1.035‰（普通买入/卖出）
+  a_share:
+    currency: CNY
+    commission:
+      cap: 0.003
+      minimum: 5
+      rate: 0.001035
+    stamp_tax: 0.001
+    transfer_fee: 0.00001
+
+  # 该查询页未展示 ETF 费率，rate 暂留空（默认按上限 0.003 估算），核对对账单后再填入实际值
+  etf:
+    currency: CNY
+    commission:
+      cap: 0.003
+      minimum: 5
+      rate:
+    stamp_tax: 0
+    transfer_fee: 0
