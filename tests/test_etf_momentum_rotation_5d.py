@@ -12,7 +12,7 @@ from ptrade.etf_momentum_rotation_5d import decide_5d_target
 
 
 def test_pingan_account_yaml_loads_a_share_rate():
-    account = load_account("config/pingan_account.yaml")
+    account = load_account("平安证券")
     assert account.broker == "平安证券"
     stock = account.schedule("a_share")
     assert stock.commission.applied_rate == pytest.approx(0.001035)

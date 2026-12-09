@@ -1,4 +1,4 @@
-"""读取 config/account.yaml 里的账户资金和佣金。"""
+"""读取 config/account.yaml 里各账户的资金和佣金。"""
 
 from __future__ import annotations
 
@@ -53,6 +53,7 @@ class FeeSchedule:
 
 @dataclass(frozen=True)
 class Account:
+    name: str
     broker: str
     as_of: str
     capital: float
@@ -68,21 +69,23 @@ class Account:
             raise KeyError(f"没有 {name} 的费用。现有品种：{known}") from exc
 
 
-def load_account(path: str | Path | None = None) -> Account:
+def load_accounts(path: str | Path | None = None) -> dict[str, Account]:
+    """返回 account.yaml 里的全部账户，键是账户名。"""
     file_path = Path(path) if path is not None else DEFAULT_ACCOUNT_PATH
-    payload = yaml.safe_load(file_path.read_text(encoding="utf-8"))
-    fees = {
-        str(name): _schedule(str(name), item or {})
-        for name, item in (payload.get("fees") or {}).items()
-    }
-    return Account(
-        broker=str(payload.get("broker") or ""),
-        as_of=str(payload.get("as_of") or ""),
-        capital=float(payload.get("capital") or 0.0),
-        currency=str(payload.get("currency") or "CNY"),
-        source=str(payload.get("source") or ""),
-        fees=fees,
-    )
+    payload = yaml.safe_load(file_path.read_text(encoding="utf-8")) or {}
+    block = payload.get("accounts")
+    if not isinstance(block, dict) or not block:
+        raise ValueError(f"{file_path} 需要在 accounts 下写入至少一个账户")
+    return {str(name): _account(str(name), item or {}) for name, item in block.items()}
+
+
+def load_account(name: str = "山西证券", path: str | Path | None = None) -> Account:
+    accounts = load_accounts(path)
+    try:
+        return accounts[name]
+    except KeyError as exc:
+        known = "、".join(accounts)
+        raise KeyError(f"没有账户 {name}。现有账户：{known}") from exc
 
 
 def order_cost(notional: float, schedule: FeeSchedule, side: str) -> float:
@@ -96,6 +99,22 @@ def order_cost(notional: float, schedule: FeeSchedule, side: str) -> float:
         settlement = min(settlement, schedule.settlement_cap)
     stamp = gross * schedule.stamp_tax if side == "sell" else 0.0
     return commission + gross * schedule.transfer_fee + settlement + stamp
+
+
+def _account(name: str, item: dict) -> Account:
+    fees = {
+        str(fee_name): _schedule(str(fee_name), fee or {})
+        for fee_name, fee in (item.get("fees") or {}).items()
+    }
+    return Account(
+        name=name,
+        broker=str(item.get("broker") or name),
+        as_of=str(item.get("as_of") or ""),
+        capital=float(item.get("capital") or 0.0),
+        currency=str(item.get("currency") or "CNY"),
+        source=str(item.get("source") or ""),
+        fees=fees,
+    )
 
 
 def _schedule(name: str, item: dict) -> FeeSchedule:

@@ -1,6 +1,6 @@
 """「5日低频换仓 + 每日避险出场」ETF 动量轮动策略的维护与回测验证脚本。
 
-直接读取 config/account.yaml（或通过 --account 指定其他券商配置）中的本金与 ETF 佣金，
+直接读取 config/account.yaml 里指定账户的本金与 ETF 佣金，
 复用 ptrade/etf_momentum_rotation_5d.py 的纯决策函数进行回测，并与日频版对照。
 """
 
@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from backtest.etf_rotation_verify import load_rotation_prices
-from core.account import DEFAULT_ACCOUNT_PATH, FeeSchedule, load_account, order_cost
+from core.account import FeeSchedule, load_account, order_cost
 from core.metrics import performance
 from core.tushare_provider import TushareProvider
 from ptrade.etf_momentum_rotation import (
@@ -130,7 +130,7 @@ def run_5d_backtest(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="5日低频换仓 + 每日避险出场 ETF 轮动回测维护脚本")
-    parser.add_argument("--account", default=str(DEFAULT_ACCOUNT_PATH), help="账户费用 YAML 路径")
+    parser.add_argument("--account", default="山西证券", help="config/account.yaml 里的账户名")
     parser.add_argument("--start", default="20140102", help="回测起始日 YYYYMMDD")
     parser.add_argument("--end", default="", help="回测截止日 YYYYMMDD（默认今天）")
     parser.add_argument("--interval", type=int, default=REBALANCE_INTERVAL, help="允许开仓/互换的交易日间隔")
