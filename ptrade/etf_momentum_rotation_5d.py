@@ -1,11 +1,7 @@
-"""创业板 ETF / 纳指 ETF / 上证指数「5日低频换仓 + 每日避险出场」PTrade 分钟级策略。
+"""创业板 ETF / 纳指 ETF / 上证指数动量轮动的少换仓版本。
 
 在 PTrade 客户端把本文件作为策略，频率选分钟级（1m）。
-与日频轮动版（etf_momentum_rotation.py）的区别：
-- 每日 14:50 仍计算三标的近 21 个交易日前复权涨幅；
-- 转空仓（上证指数领涨，或三者最大涨幅 <= 0.1%）当天 14:50 立即清仓，不延迟；
-- 新开仓或两只 ETF 之间互换，每隔 REBALANCE_INTERVAL（默认 5）个交易日才允许执行一次，
-  大幅减少震荡市来回磨损与佣金支出。
+转空仓当天 14:50 执行。新开仓和两只 ETF 互换每 5 个交易日才允许一次。
 """
 
 from __future__ import annotations
@@ -126,7 +122,7 @@ def rebalance_at_1450(context):
     )
 
     log.info(
-        "%s(第%s日) 14:50 创=%s 纳=%s 上证=%s | 原始=%s -> 执行=%s (上次调仓日=%s)"
+        "%s(第%s日) 14:50 创=%s 纳=%s 上证=%s | 原始=%s -> 执行=%s"
         % (
             day_key,
             g.day_index,
@@ -135,7 +131,6 @@ def rebalance_at_1450(context):
             _fmt_pct(returns.get(g.sh_index)),
             desired or "CASH",
             target or "CASH",
-            g.last_rebalance_day,
         )
     )
 

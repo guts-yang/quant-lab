@@ -620,7 +620,7 @@ def _render_books() -> None:
 
 
 def _render_etf_rotation() -> None:
-    root = _HERE / "backtests" / "etf_rotation"
+    root = Path(_HERE) / "backtests" / "etf_rotation"
     summary_path = root / "summary.json"
     equity_path = root / "equity.parquet"
     annual_path = root / "annual.parquet"

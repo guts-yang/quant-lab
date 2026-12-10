@@ -9,7 +9,7 @@
 | `fundamental_low_turnover.py` | 复制到 PTrade 后作为日线策略运行。盘前读上面的 JSON，只做整手调仓、止损和涨跌停保护。 |
 | `hs300_tenths_ladder.py` | 沪深300ETF 的日线成数阶梯。复制到 PTrade 后运行，研究进程不下单。 |
 | `etf_momentum_rotation.py` | 创业板 ETF / 纳指 ETF / 上证指数动量轮动策略。复制到 PTrade 后频率选**分钟级（1m）**，每日 14:50 定时触发，空仓持现金。 |
-| `etf_momentum_rotation_5d.py` | 上述策略的 5 日低频换仓版：每 5 个交易日允许新开仓或互换，转空仓仍当天 14:50 执行。频率选**分钟级（1m）**。 |
+| `etf_momentum_rotation_5d.py` | 每 5 个交易日才允许新开仓或互换，转空仓仍当天 14:50 执行。频率选**分钟级（1m）**。 |
 
 导出：
 
