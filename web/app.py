@@ -645,8 +645,20 @@ def _render_etf_rotation() -> None:
     c1.metric("全区间年化收益", f"{latest.get('cagr', 0.0) * 100:.2f}%")
     c2.metric(f"至 {summary['align_end_date']} 年化", f"{align.get('cagr', 0.0) * 100:.2f}%", delta="原图 27.28%")
     c3.metric("最大回撤", f"{latest.get('max_drawdown', 0.0) * 100:.2f}%")
-    c4.metric("夏普比率", f"{latest.get('sharpe', 0.0):.2f}")
-    c5.metric("卡玛比率", f"{latest.get('calmar', 0.0):.2f}")
+    c4.metric(
+        "夏普比率",
+        f"{latest.get('sharpe', 0.0):.2f}",
+        help="日收益率均值 / 日收益率波动率 × √252（未扣无风险利率）。衡量每承担 1 份日常波动换回多少收益，越高越好，大于 1 说明收益能覆盖波动。",
+    )
+    c5.metric(
+        "卡玛比率",
+        f"{latest.get('calmar', 0.0):.2f}",
+        help="年化收益率 / |最大回撤|。衡量每承受 1 份历史最大回撤换回多少年化收益，越高越好，等于 1 表示约 1 年平均收益可补回最深回撤。",
+    )
+    st.caption(
+        "指标说明：**夏普比率**衡量每承担 1 份日常波动换回多少收益（本页按日收益均值/波动率×√252，越高越好，>1 较优）；"
+        "**卡玛比率** = 年化收益 / |最大回撤|，衡量承受最深回撤换回多少年化收益（越高越好，约 1/卡玛比率 年可补回最大回撤）。"
+    )
 
     # 策略原理：择时 / 买入 / 卖出时机说明
     with st.expander("策略规则详解：择时、买入与卖出时机（点击收起/展开）", expanded=True):
