@@ -14,6 +14,12 @@ from __future__ import annotations
 
 import math
 
+try:
+    from ptrade.plugins.triple_defense import TripleDefenseConfig, TripleDefensePlugin
+except ImportError:  # 单独复制本文件进 PTrade 客户端时仍可无插件运行
+    TripleDefenseConfig = None  # type: ignore[assignment]
+    TripleDefensePlugin = None  # type: ignore[assignment]
+
 CHINEXT_ETF = "159915.SZ"
 NASDAQ_ETF = "513100.SS"
 SH_INDEX = "000001.SS"
@@ -27,6 +33,14 @@ MIN_COMMISSION = 0.2
 SLIPPAGE = 0.0005
 LOT_SIZE = 100
 CASH_BUFFER = 0.001
+
+# 可插拔风控插件开关（「三防线风控盾」TripleDefensePlugin）
+ENABLE_TRIPLE_DEFENSE = False
+PLUGIN_MAX_RISK_PCT = 0.05
+PLUGIN_RIGHT_FAIL_PCT = 0.025
+PLUGIN_HARD_STOP_PCT = 0.05
+PLUGIN_REENTRY_MODE = "signal_reset"
+PLUGIN_COOLDOWN_DAYS = 5
 
 
 def to_ptrade(code: str) -> str:
@@ -113,10 +127,12 @@ def plan_rotation_orders(
     commission_ratio: float = COMMISSION_RATIO,
     min_commission: float = MIN_COMMISSION,
     tradable_codes: tuple[str, ...] = TRADABLE_ETFS,
+    exposure: float = 1.0,
 ) -> list[tuple[str, int]]:
     """生成先卖后买的轮动调仓计划，返回 [(代码, 目标份数), ...]。
 
     - 若目标 ETF 已持有且无其他 ETF 持仓，不重复调仓。
+    - exposure 控制目标仓位比例 [0.0, 1.0]（供风控插件反推仓位使用）。
     - 涨停（1/2）不买，跌停（-1/-2）不卖。
     """
     limits = limit_state or {}
@@ -148,9 +164,10 @@ def plan_rotation_orders(
     if limits.get(target_code, 0) in (1, 2):
         return orders
 
+    clipped_exposure = min(1.0, max(0.0, float(exposure)))
     target_price = float(prices.get(target_code, 0.0) or 0.0)
     target_shares = etf_lot_shares(
-        projected_cash,
+        projected_cash * clipped_exposure,
         target_price,
         commission_ratio=commission_ratio,
         min_commission=min_commission,
@@ -168,6 +185,19 @@ def initialize(context):
     g.lookback_days = LOOKBACK_DAYS
     g.min_momentum = MIN_MOMENTUM
     g.last_order_day = ""
+    g.plugin = None
+    if ENABLE_TRIPLE_DEFENSE and TripleDefensePlugin is not None and TripleDefenseConfig is not None:
+        g.plugin = TripleDefensePlugin(
+            TripleDefenseConfig(
+                enabled=True,
+                max_risk_pct=PLUGIN_MAX_RISK_PCT,
+                right_fail_pct=PLUGIN_RIGHT_FAIL_PCT,
+                hard_stop_pct=PLUGIN_HARD_STOP_PCT,
+                support_lookback=LOOKBACK_DAYS,
+                reentry_mode=PLUGIN_REENTRY_MODE,
+                cooldown_days=PLUGIN_COOLDOWN_DAYS,
+            )
+        )
 
     set_benchmark(g.sh_index)
     set_universe([g.chinext_etf, g.nasdaq_etf, g.sh_index])
@@ -204,23 +234,12 @@ def rebalance_at_1450(context):
             prices[code] = current_price
         returns[code] = compute_momentum(ref_close, current_price)
 
-    target = select_target(
+    raw_target = select_target(
         returns,
         chinext_code=g.chinext_etf,
         nasdaq_code=g.nasdaq_etf,
         index_code=g.sh_index,
         min_momentum=g.min_momentum,
-    )
-    log.info(
-        "%s 14:50 近%s日涨幅: 创=%s 纳=%s 上证=%s -> 目标=%s"
-        % (
-            day_key,
-            g.lookback_days,
-            _fmt_pct(returns.get(g.chinext_etf)),
-            _fmt_pct(returns.get(g.nasdaq_etf)),
-            _fmt_pct(returns.get(g.sh_index)),
-            target or "CASH",
-        )
     )
 
     positions = {
@@ -228,6 +247,46 @@ def rebalance_at_1450(context):
         for code, pos in context.portfolio.positions.items()
     }
     tradable_prices = {code: prices[code] for code in g.tradable if code in prices}
+    held_codes = [code for code in g.tradable if positions.get(code, 0) > 0]
+    current_code = held_codes[0] if held_codes else None
+
+    target = raw_target
+    exposure = 1.0
+    plugin = getattr(g, "plugin", None)
+    stop_reason = None
+    support_price = None
+
+    if plugin is not None and plugin.config.enabled:
+        if current_code is not None and plugin.state.code != current_code:
+            cost = float(getattr(context.portfolio.positions[current_code], "cost_basis", 0.0) or 0.0)
+            plugin.on_open(current_code, cost if cost > 0 else tradable_prices.get(current_code, 0.0), None)
+        should_exit, stop_reason = plugin.evaluate_holding(tradable_prices.get(current_code)) if current_code else (False, None)
+        if should_exit:
+            target = None
+            plugin.on_close(stop_reason)
+            log.info("%s 插件[%s]触发止损: %s" % (day_key, plugin.name, stop_reason))
+        else:
+            target = plugin.filter_target(raw_target)
+            if current_code is not None and target != current_code:
+                plugin.on_close(None)
+        if target is not None and target != current_code and target in tradable_prices:
+            opens, closes = _ohlc_window(target, plugin.config.support_lookback)
+            support_price = plugin.compute_support_level(opens, closes, tradable_prices[target])
+            exposure = plugin.target_exposure(tradable_prices[target], support_price)
+
+    log.info(
+        "%s 14:50 近%s日涨幅: 创=%s 纳=%s 上证=%s -> 目标=%s 仓位=%.0f%%"
+        % (
+            day_key,
+            g.lookback_days,
+            _fmt_pct(returns.get(g.chinext_etf)),
+            _fmt_pct(returns.get(g.nasdaq_etf)),
+            _fmt_pct(returns.get(g.sh_index)),
+            target or "CASH",
+            exposure * 100.0,
+        )
+    )
+
     limits = check_limit(list(tradable_prices)) if tradable_prices else {}
 
     orders = plan_rotation_orders(
@@ -239,6 +298,7 @@ def rebalance_at_1450(context):
         commission_ratio=COMMISSION_RATIO,
         min_commission=MIN_COMMISSION,
         tradable_codes=g.tradable,
+        exposure=exposure,
     )
 
     # 先卖后买：若实盘换仓需要等待卖单成交释放资金，可将卖出与买入拆成 14:50 与 14:51 两个定时任务。
@@ -248,6 +308,8 @@ def rebalance_at_1450(context):
             continue
         order_target(code, int(target_shares), limit_price=round_etf_price(price))
         log.info("委托 %s 目标份数=%s 限价=%.3f" % (code, target_shares, round_etf_price(price)))
+        if plugin is not None and plugin.config.enabled and target_shares > 0 and code == target:
+            plugin.on_open(code, price, support_price)
 
     g.last_order_day = day_key
 
@@ -286,6 +348,16 @@ def _reference_close(code: str, lookback_days: int) -> float | None:
         return val if math.isfinite(val) and val > 0 else None
     except Exception:
         return None
+
+
+def _ohlc_window(code: str, lookback_days: int) -> tuple[list[float], list[float]]:
+    try:
+        hist = get_history(lookback_days, "1d", ["open", "close"], code, fq="pre", include=False)
+        if hist is None or len(hist) == 0:
+            return [], []
+        return [float(v) for v in hist["open"]], [float(v) for v in hist["close"]]
+    except Exception:
+        return [], []
 
 
 def _fmt_pct(value: float | None) -> str:

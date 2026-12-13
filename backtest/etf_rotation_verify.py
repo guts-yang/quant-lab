@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -26,6 +26,7 @@ from ptrade.etf_momentum_rotation import (
     select_target,
     to_research,
 )
+from ptrade.plugins.triple_defense import TripleDefenseConfig, TripleDefensePlugin
 
 # 原图 2014-01-02 至 2025-12-19 参考数据（年化 27.28%，含 1 天期逆回购）
 SCREENSHOT_BENCHMARK: dict[int, dict[str, float]] = {
@@ -62,13 +63,15 @@ class BacktestResult:
     trades: list[TradeRecord]
     metrics: dict[str, float]
     annual: pd.DataFrame
+    stop_counts: dict[str, int] = field(default_factory=dict)
 
 
-def build_adjusted_series(daily: pd.DataFrame, adj: pd.DataFrame) -> pd.Series:
-    """用复权因子将 ETF 日线收盘价转为连续复权价格序列。"""
+def build_adjusted_ohlc(daily: pd.DataFrame, adj: pd.DataFrame) -> pd.DataFrame:
+    """用复权因子将 ETF 日线开高低收转为连续复权 OHLC 表。"""
     if daily.empty:
-        return pd.Series(dtype=float)
-    df = daily[["trade_date", "close"]].copy()
+        return pd.DataFrame(columns=["open", "high", "low", "close"])
+    cols = [c for c in ("trade_date", "open", "high", "low", "close") if c in daily.columns]
+    df = daily[cols].copy()
     df["trade_date"] = pd.to_datetime(df["trade_date"])
     df = df.dropna(subset=["trade_date", "close"]).drop_duplicates("trade_date").sort_values("trade_date")
     if adj is not None and not adj.empty:
@@ -77,21 +80,34 @@ def build_adjusted_series(daily: pd.DataFrame, adj: pd.DataFrame) -> pd.Series:
         factor = factor.dropna(subset=["trade_date", "adj_factor"]).drop_duplicates("trade_date")
         df = df.merge(factor, on="trade_date", how="left")
         df["adj_factor"] = df["adj_factor"].ffill().bfill().fillna(1.0)
-        df["adj_close"] = df["close"].astype(float) * df["adj_factor"].astype(float)
     else:
-        df["adj_close"] = df["close"].astype(float)
-    return df.set_index("trade_date")["adj_close"].sort_index()
+        df["adj_factor"] = 1.0
+    out = pd.DataFrame(index=df["trade_date"])
+    for col in ("open", "high", "low", "close"):
+        if col in df.columns:
+            out[col] = df[col].astype(float).to_numpy() * df["adj_factor"].astype(float).to_numpy()
+        else:
+            out[col] = df["close"].astype(float).to_numpy() * df["adj_factor"].astype(float).to_numpy()
+    return out.sort_index()
 
 
-def load_rotation_prices(
+def build_adjusted_series(daily: pd.DataFrame, adj: pd.DataFrame) -> pd.Series:
+    """用复权因子将 ETF 日线收盘价转为连续复权价格序列。"""
+    ohlc = build_adjusted_ohlc(daily, adj)
+    if ohlc.empty:
+        return pd.Series(dtype=float)
+    return ohlc["close"]
+
+
+def load_rotation_data(
     provider: TushareProvider,
     start: pd.Timestamp,
     end: pd.Timestamp,
     chinext_code: str = CHINEXT_ETF,
     nasdaq_code: str = NASDAQ_ETF,
     index_code: str = SH_INDEX,
-) -> pd.DataFrame:
-    """拉取并对齐三标的复权收盘价，列名为 PTrade 代码。"""
+) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
+    """拉取并对齐三标的复权收盘价面板，以及 ETF 的复权 OHLC 表。"""
     fetch_start = pd.Timestamp(start).normalize() - pd.Timedelta(days=60)
     fetch_end = pd.Timestamp(end).normalize()
 
@@ -101,8 +117,8 @@ def load_rotation_prices(
     ndx_adj = provider.get_fund_adj(to_research(nasdaq_code), fetch_start, fetch_end)
     sh_daily = provider.get_index_daily(to_research(index_code), fetch_start, fetch_end)
 
-    cyb_s = build_adjusted_series(cyb_daily, cyb_adj)
-    ndx_s = build_adjusted_series(ndx_daily, ndx_adj)
+    cyb_ohlc = build_adjusted_ohlc(cyb_daily, cyb_adj)
+    ndx_ohlc = build_adjusted_ohlc(ndx_daily, ndx_adj)
     sh_df = sh_daily[["trade_date", "close"]].copy()
     sh_df["trade_date"] = pd.to_datetime(sh_df["trade_date"])
     sh_s = (
@@ -115,14 +131,27 @@ def load_rotation_prices(
 
     panel = pd.concat(
         {
-            chinext_code: cyb_s,
-            nasdaq_code: ndx_s,
+            chinext_code: cyb_ohlc["close"],
+            nasdaq_code: ndx_ohlc["close"],
             index_code: sh_s,
         },
         axis=1,
         sort=True,
     ).dropna()
-    return panel.sort_index()
+    return panel.sort_index(), {chinext_code: cyb_ohlc, nasdaq_code: ndx_ohlc}
+
+
+def load_rotation_prices(
+    provider: TushareProvider,
+    start: pd.Timestamp,
+    end: pd.Timestamp,
+    chinext_code: str = CHINEXT_ETF,
+    nasdaq_code: str = NASDAQ_ETF,
+    index_code: str = SH_INDEX,
+) -> pd.DataFrame:
+    """拉取并对齐三标的复权收盘价，列名为 PTrade 代码。"""
+    panel, _ = load_rotation_data(provider, start, end, chinext_code, nasdaq_code, index_code)
+    return panel
 
 
 def _reference_index(
@@ -156,15 +185,21 @@ def run_rotation_backtest(
     chinext_code: str = CHINEXT_ETF,
     nasdaq_code: str = NASDAQ_ETF,
     index_code: str = SH_INDEX,
+    plugin: TripleDefensePlugin | None = None,
+    ohlc_map: dict[str, pd.DataFrame] | None = None,
 ) -> BacktestResult:
-    """运行日频收盘近似 14:50 调仓回测。"""
+    """运行日频收盘近似 14:50 调仓回测，支持挂载 TripleDefensePlugin。"""
     panel = prices.sort_index()
     dates = panel.index
     start_ts = pd.Timestamp(start).normalize()
     end_ts = pd.Timestamp(end).normalize()
 
+    if plugin is not None:
+        plugin.reset()
+
     equity = 1.0
     holding: str | None = None
+    holding_exposure = 0.0
     entry_date: pd.Timestamp | None = None
     entry_price = 0.0
     entry_idx = -1
@@ -184,24 +219,26 @@ def run_rotation_backtest(
             index_code: float(panel.iat[idx, panel.columns.get_loc(index_code)]),
         }
 
-        # 1. 按今日收盘价更新前一日持仓市值（或空仓现金利息）
+        # 1. 按今日收盘价更新前一日持仓市值与现金部分利息
         if prev_date is not None:
-            if holding is not None:
-                equity *= row[holding] / prev_prices[holding]
-            elif annual_cash_yield > 0:
-                cal_days = max(0, (dt - prev_date).days)
-                equity *= 1.0 + annual_cash_yield * (cal_days / 365.0)
+            cal_days = max(0, (dt - prev_date).days)
+            cash_growth = 1.0 + annual_cash_yield * (cal_days / 365.0) if annual_cash_yield > 0 else 1.0
+            if holding is not None and holding_exposure > 0:
+                etf_growth = row[holding] / prev_prices[holding]
+                equity *= (1.0 - holding_exposure) * cash_growth + holding_exposure * etf_growth
+            else:
+                equity *= cash_growth
 
-        # 2. 计算近一个月涨幅并生成目标持仓
+        # 2. 计算近一个月涨幅并生成原始目标持仓
         ref_idx = _reference_index(dates, idx, window_mode, lookback)
         if ref_idx is None:
-            target = None
+            raw_target = None
         else:
             returns = {}
             for code in (chinext_code, nasdaq_code, index_code):
                 ref_price = float(panel.iat[ref_idx, panel.columns.get_loc(code)])
                 returns[code] = compute_momentum(ref_price, row[code])
-            target = select_target(
+            raw_target = select_target(
                 returns,
                 chinext_code=chinext_code,
                 nasdaq_code=nasdaq_code,
@@ -209,10 +246,33 @@ def run_rotation_backtest(
                 min_momentum=min_momentum,
             )
 
-        # 3. 执行调仓（先卖后买，双边万 0.5 佣金）
+        # 3. 插件风控干预：三层止损 + 冷却/重置 + 亏损上限反推仓位
+        target = raw_target
+        stop_reason: str | None = None
+        new_exposure = 1.0
+        new_support: float | None = None
+
+        if plugin is not None and plugin.config.enabled:
+            should_exit, stop_reason = plugin.evaluate_holding(row[holding]) if holding is not None else (False, None)
+            if should_exit:
+                target = None
+            else:
+                target = plugin.filter_target(raw_target)
+
+            if target is not None and target != holding:
+                if ohlc_map is not None and target in ohlc_map:
+                    hist = ohlc_map[target].loc[ohlc_map[target].index < dt].tail(plugin.config.support_lookback)
+                    new_support = plugin.compute_support_level(
+                        hist["open"].tolist(),
+                        hist["close"].tolist(),
+                        row[target],
+                    )
+                new_exposure = plugin.target_exposure(row[target], new_support)
+
+        # 4. 执行调仓（先卖后买，双边万 0.5 佣金）
         if target != holding:
             if holding is not None and entry_date is not None:
-                equity *= 1.0 - commission_ratio
+                equity *= 1.0 - holding_exposure * commission_ratio
                 gross_ret = row[holding] / entry_price - 1.0
                 net_ret = (1.0 + gross_ret) * (1.0 - commission_ratio) ** 2 - 1.0
                 trades.append(
@@ -227,14 +287,21 @@ def run_rotation_backtest(
                         holding_calendar_days=(dt - entry_date).days,
                     )
                 )
-            if target is not None:
-                equity *= 1.0 - commission_ratio
+                if plugin is not None and plugin.config.enabled:
+                    plugin.on_close(stop_reason)
+
+            if target is not None and new_exposure > 0:
+                equity *= 1.0 - new_exposure * commission_ratio
                 holding = target
+                holding_exposure = new_exposure
                 entry_date = dt
                 entry_price = row[target]
                 entry_idx = idx
+                if plugin is not None and plugin.config.enabled:
+                    plugin.on_open(target, entry_price, new_support)
             else:
                 holding = None
+                holding_exposure = 0.0
                 entry_date = None
                 entry_price = 0.0
                 entry_idx = -1
@@ -263,7 +330,8 @@ def run_rotation_backtest(
     equity_df = pd.DataFrame(records)
     metrics = performance(equity_df[["trade_date", "equity"]]) if not equity_df.empty else {}
     annual_df = summarize_annual(equity_df, trades)
-    return BacktestResult(equity=equity_df, trades=trades, metrics=metrics, annual=annual_df)
+    stops = dict(plugin.stop_counts) if plugin is not None else {}
+    return BacktestResult(equity=equity_df, trades=trades, metrics=metrics, annual=annual_df, stop_counts=stops)
 
 
 def summarize_annual(equity_df: pd.DataFrame, trades: list[TradeRecord]) -> pd.DataFrame:
@@ -379,7 +447,7 @@ def main() -> None:
     end_ts = pd.Timestamp(args.end) if args.end else pd.Timestamp.today().normalize()
 
     provider = TushareProvider()
-    prices = load_rotation_prices(provider, start_ts, end_ts)
+    prices, ohlc_map = load_rotation_data(provider, start_ts, end_ts)
     print(f"已加载三标的复权行情：{prices.index.min().date()} ~ {prices.index.max().date()}，共 {len(prices)} 个交易日\n")
 
     candidates: list[tuple[str, Literal["trading_days", "calendar_days", "calendar_month"], int]] = [
@@ -480,6 +548,89 @@ def main() -> None:
         print(
             f"  {int(row['year'])}年：次数={int(row['trades'])} 胜率={row['win_rate']*100:.2f}% "
             f"收益={row['annual_return']*100:.2f}% 平均持仓={row['avg_hold_days']:.2f}交易日"
+        )
+
+    print(f"\n=== 五、「三防线风控盾（TripleDefensePlugin）」A/B 对照评估（{best_label}，纯现金空仓） ===")
+    ab_configs: list[tuple[str, TripleDefensePlugin | None]] = [
+        ("基准：原动量轮动（无插件）", None),
+        (
+            "插件A：三防线 + 信号重置（满仓风险5%）",
+            TripleDefensePlugin(
+                TripleDefenseConfig(
+                    enabled=True,
+                    max_risk_pct=0.05,
+                    right_fail_pct=0.025,
+                    hard_stop_pct=0.05,
+                    support_lookback=best_lb,
+                    reentry_mode="signal_reset",
+                )
+            ),
+        ),
+        (
+            "插件B：三防线 + 5日冷却（满仓风险5%）",
+            TripleDefensePlugin(
+                TripleDefenseConfig(
+                    enabled=True,
+                    max_risk_pct=0.05,
+                    right_fail_pct=0.025,
+                    hard_stop_pct=0.05,
+                    support_lookback=best_lb,
+                    reentry_mode="cooldown",
+                    cooldown_days=5,
+                )
+            ),
+        ),
+        (
+            "插件C：三防线 + 亏损上限2.5%反推仓位",
+            TripleDefensePlugin(
+                TripleDefenseConfig(
+                    enabled=True,
+                    max_risk_pct=0.025,
+                    right_fail_pct=0.025,
+                    hard_stop_pct=0.05,
+                    support_lookback=best_lb,
+                    reentry_mode="signal_reset",
+                )
+            ),
+        ),
+    ]
+
+    print(
+        f"{'方案':<34} {'14-25年化':>9} {'最大回撤':>9} {'夏普':>6} {'卡玛':>6} "
+        f"{'26样本外':>9} {'交易次':>6} {'L1/L2/L3止损':>14}"
+    )
+    for label, plug in ab_configs:
+        r_full = run_rotation_backtest(
+            prices,
+            start_ts,
+            end_ts,
+            window_mode=best_mode,
+            lookback=best_lb,
+            plugin=plug,
+            ohlc_map=ohlc_map,
+        )
+        r_1425 = run_rotation_backtest(
+            prices,
+            start_ts,
+            align_end_ts,
+            window_mode=best_mode,
+            lookback=best_lb,
+            plugin=plug,
+            ohlc_map=ohlc_map,
+        )
+        m14 = r_1425.metrics
+        y26 = r_full.annual.loc[r_full.annual["year"] == 2026, "annual_return"]
+        ret_2026 = float(y26.iloc[0]) if not y26.empty else 0.0
+        sc = r_1425.stop_counts
+        stop_str = (
+            f"{sc.get('L1_right_fail_next_day', 0)}/{sc.get('L2_support_break', 0)}/{sc.get('L3_hard_5pct', 0)}"
+            if sc
+            else "-"
+        )
+        print(
+            f"{label:<34} {m14['cagr']*100:>8.2f}% {m14['max_drawdown']*100:>8.2f}% "
+            f"{m14['sharpe']:>6.2f} {m14['calmar']:>6.2f} {ret_2026*100:>8.2f}% "
+            f"{len(r_1425.trades):>6d} {stop_str:>14}"
         )
 
     if args.export_web:
