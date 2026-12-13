@@ -240,9 +240,9 @@ def _render_research() -> None:
 
 def _render_price_history(run) -> None:
     history = getattr(run, "history", None)
-    if history is None or history.empty or "intrinsic" not in history.columns:
+    if history is None or history.empty or "close" not in history.columns:
         return
-    if history["intrinsic"].notna().sum() == 0:
+    if history["close"].notna().sum() == 0:
         return
     st.subheader("股价与内在价值")
     choice = st.radio(
@@ -254,11 +254,15 @@ def _render_price_history(run) -> None:
         key=f"valuation-history-{run.name}",
     )
     window = history_window(history, run.asof, HISTORY_WINDOWS[choice])
-    if window.empty or window["intrinsic"].notna().sum() == 0:
+    if window.empty:
         return
-    headline = history_headline(_valuation_title(run), history_position(history, run.asof))
-    if headline:
-        st.markdown(headline)
+    has_intrinsic = "intrinsic" in window.columns and window["intrinsic"].notna().any()
+    if has_intrinsic:
+        headline = history_headline(_valuation_title(run), history_position(history, run.asof))
+        if headline:
+            st.markdown(headline)
+    else:
+        st.info("当前窗口内暂无满足模型口径的内在价值（遵循不编造原则留空），仅展示历史收盘价走势。")
     lines = price_value_lines(window)
     price_color = "#b42318"
     value_color = "#98a2b3"
@@ -285,6 +289,10 @@ def _render_price_history(run) -> None:
             ],
         )
     )
+    if not has_intrinsic:
+        st.altair_chart(line.properties(height=320), use_container_width=True)
+        st.caption("虚线是基准情景的每股价值，只在财报公告日重算，其余交易日沿用上一次的结果。当前窗口内尚无有效基准估值。")
+        return
     latest = window.dropna(subset=["intrinsic"]).iloc[-1]
     ends = pd.DataFrame(
         [
