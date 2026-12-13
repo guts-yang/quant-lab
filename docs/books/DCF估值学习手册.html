@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html data-page-node-id="F45ZfFoKsk1WHUnknxWI3x" lang="zh-CN">
+<head data-page-node-id="BiyBXKlP8VSlOGF6QvB9Zj">
+<meta data-page-node-id="FkqJBFD5luEpuDAy3Z698G" charset="UTF-8">
+<meta data-page-node-id="OkVJPTRFyvbBoXuSrZvwfa" content="width=device-width, initial-scale=1.0" name="viewport">
+<title data-page-node-id="UzqEHW1zJKBCKip20bcBUu" data-pnid-children="bxmvGcIUd050E7LoA7z3Ck">DCF 估值学习手册</title>
+
+<meta data-page-node-id="ylO5ik4Vi7PdCRAFvZj20T" content="ARIS render-html (academic, v1)" name="generator">
+<meta data-page-node-id="LwmRJqULaDJWFvQzOjqYOA" content="DCF估值学习手册.md" name="aris:source-path">
+<meta data-page-node-id="JEXLcxWpNLgQtPpBYTT9ke" content="2c6904c2177f77a4f787733ab472ca3ceb500a776951afa76793355ebc9b3278" name="aris:source-sha256">
+<meta data-page-node-id="JLxRckYg6jBXL9ynCUiscW" content="2026-12-13 14:19 UTC" name="aris:generated-at">
+
+<!--pnid:p6HFX7IDQCJg1sEkNtngPP--><!-- MathJax 3 -->
+<script data-page-node-id="RhSFejUWLsgUd9VrsU3xr5" data-pnid-children="VlohywKSZ80oAEmpBzCRgy">
+window.MathJax = {
+  tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true },
+  options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+};
+</script>
+<script data-page-node-id="NDiXU8nAJXLKR0YahOOnLq" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+
+<!--pnid:Htc7Pe2ux5AcmsQ6jtyQBF--><!-- highlight.js -->
+<link data-page-node-id="IJPQgUwbGxGRdsmNYFaPEU" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/atom-one-light.min.css" rel="stylesheet">
+<script data-page-node-id="p7tguO2cIcmglNtJAyL92E" src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
+<script data-page-node-id="tvj1qO3QIeopCRz38yDgbX" data-pnid-children="atJi25yMfs43eqeL7aom3u">document.addEventListener('DOMContentLoaded', () => hljs.highlightAll());</script>
+
+
+<style data-page-node-id="Q4Evb48esr0REGaoUqgS45" data-pnid-children="hexhAvHwYeN2wztSJhXKIO">
+:root {
+  --bg: #fdfcf7;
+  --bg-soft: #f4f1ea;
+  --bg-code: #f8f5ec;
+  --ink: #1a1a1a;
+  --ink-soft: #4a4a4a;
+  --ink-muted: #6b6b6b;
+  --primary: #1a4a8c;
+  --primary-soft: #2d6cb8;
+  --accent: #b8390e;
+  --warn: #b45309;
+  --warn-bg: #fef3c7;
+  --info-bg: #dbeafe;
+  --good-bg: #d1fae5;
+  --good: #065f46;
+  --bad-bg: #fee2e2;
+  --bad: #991b1b;
+  --border: #d6d0c0;
+  --border-soft: #e8e3d5;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+
+body {
+  font-family: "Source Serif Pro", "Source Serif 4", "Crimson Pro", "Georgia", "Songti SC", "STSong", serif;
+  line-height: 1.65;
+  color: var(--ink);
+  background: var(--bg);
+  margin: 0;
+  padding: 0;
+  font-size: 16px;
+}
+
+.layout {
+  max-width: 1280px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  gap: 48px;
+  padding: 40px 32px;
+}
+
+nav.toc {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  font-size: 13px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  border-right: 1px solid var(--border-soft);
+  padding-right: 16px;
+}
+nav.toc h3 {
+  margin: 0 0 12px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+nav.toc ol { list-style: none; padding: 0; margin: 0; counter-reset: toc; }
+nav.toc ol li { margin: 5px 0; counter-increment: toc; }
+nav.toc ol li::before { content: counter(toc) ". "; color: var(--ink-muted); margin-right: 4px; }
+nav.toc a {
+  color: var(--ink-soft);
+  text-decoration: none;
+  border-bottom: 1px dotted transparent;
+}
+nav.toc a:hover { color: var(--primary); border-bottom-color: var(--primary); }
+nav.toc ul { list-style: none; padding-left: 14px; margin: 3px 0; font-size: 12px; }
+nav.toc ul li::before { content: "→ "; color: var(--border); }
+
+main { min-width: 0; }
+
+header.hero {
+  border-bottom: 3px double var(--primary);
+  padding-bottom: 24px;
+  margin-bottom: 32px;
+}
+header.hero .eyebrow {
+  color: var(--accent);
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+body.aris-blog header.hero .eyebrow {
+  font-family: inherit;
+  color: var(--ink-muted);
+  text-transform: none;
+  letter-spacing: 0.01em;
+  font-weight: 400;
+}
+header.hero h1 {
+  font-size: 32px;
+  line-height: 1.2;
+  margin: 0 0 12px;
+  color: var(--ink);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+header.hero .subtitle {
+  font-size: 16px;
+  color: var(--ink-soft);
+  margin: 0 0 8px;
+  font-style: italic;
+}
+header.hero .byline {
+  font-size: 14px;
+  color: var(--ink-soft);
+  margin: 0 0 20px;
+}
+header.hero .byline strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+header.hero .meta {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ink-muted);
+  border-top: 1px solid var(--border-soft);
+  padding-top: 14px;
+}
+header.hero .meta span strong { color: var(--ink-soft); }
+header.hero .meta code {
+  font-family: "JetBrains Mono", "SF Mono", "Menlo", "Consolas", monospace;
+  font-size: 11px;
+  background: var(--bg-soft);
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid var(--border-soft);
+}
+
+h2 {
+  font-size: 24px;
+  margin: 44px 0 14px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--ink);
+  font-weight: 700;
+}
+h2 .num { color: var(--primary); font-weight: 600; margin-right: 8px; }
+h3 { font-size: 19px; margin: 28px 0 10px; color: var(--primary); font-weight: 600; }
+h4 { font-size: 16px; margin: 20px 0 8px; color: var(--ink); font-weight: 600; }
+
+p { margin: 10px 0; }
+ul, ol { padding-left: 22px; margin: 10px 0; }
+ul li, ol li { margin: 4px 0; }
+ul li::marker { color: var(--primary); }
+
+strong { color: var(--accent); font-weight: 600; }
+em { color: var(--ink-soft); }
+
+a { color: var(--primary); }
+a:hover { color: var(--accent); }
+
+code:not(.hljs) {
+  font-family: "JetBrains Mono", "SF Mono", "Menlo", "Consolas", monospace;
+  font-size: 0.86em;
+  background: var(--bg-code);
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid var(--border-soft);
+  color: var(--accent);
+}
+
+pre {
+  background: #fafaf6;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  padding: 0;
+  overflow-x: auto;
+  border-radius: 4px;
+  margin: 14px 0;
+}
+pre code, pre code.hljs {
+  background: transparent !important;
+  display: block;
+  padding: 14px 18px !important;
+  font-size: 13px;
+  line-height: 1.55;
+  font-family: "JetBrains Mono", "SF Mono", "Menlo", monospace;
+  color: var(--ink);
+}
+pre.diagram {
+  background: #f9f6ed;
+  border-left: 4px solid var(--accent);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.callout {
+  margin: 16px 0;
+  padding: 12px 16px;
+  border-radius: 4px;
+  border-left: 4px solid;
+  font-size: 15px;
+}
+.callout-title {
+  font-weight: 600;
+  margin-bottom: 6px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.callout-info { background: var(--info-bg); border-left-color: var(--primary); }
+.callout-info .callout-title { color: var(--primary); }
+.callout-warn { background: var(--warn-bg); border-left-color: var(--warn); }
+.callout-warn .callout-title { color: var(--warn); }
+.callout-good { background: var(--good-bg); border-left-color: var(--good); }
+.callout-good .callout-title { color: var(--good); }
+.callout-bad { background: var(--bad-bg); border-left-color: var(--bad); }
+.callout-bad .callout-title { color: var(--bad); }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 16px 0;
+  font-size: 14px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+thead { background: var(--primary); color: white; }
+th, td {
+  text-align: left;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border-soft);
+  vertical-align: top;
+}
+th { font-weight: 600; font-size: 13px; letter-spacing: 0.02em; }
+tr:last-child td { border-bottom: none; }
+tbody tr:nth-child(even) { background: var(--bg-soft); }
+
+details.qa, details {
+  background: white;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  margin: 10px 0;
+  padding: 0;
+}
+details summary {
+  cursor: pointer;
+  padding: 10px 14px;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--primary);
+  list-style: none;
+  user-select: none;
+}
+details summary::-webkit-details-marker { display: none; }
+details summary::before {
+  content: "▸ ";
+  margin-right: 4px;
+  display: inline-block;
+  transition: transform 0.15s;
+}
+details[open] summary::before { transform: rotate(90deg); }
+details[open] summary { border-bottom: 1px solid var(--border-soft); }
+details > :not(summary) { padding: 10px 14px; }
+details p:first-of-type { margin-top: 8px; }
+
+mjx-container[display="true"] { margin: 12px 0 !important; }
+
+footer.aris-footer {
+  margin-top: 60px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+footer.aris-footer a { color: var(--ink-muted); border-bottom: 1px dotted var(--border); }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; gap: 20px; padding: 20px 16px; }
+  nav.toc {
+    position: static;
+    max-height: none;
+    border-right: none;
+    border-bottom: 1px solid var(--border-soft);
+    padding-right: 0;
+    padding-bottom: 14px;
+  }
+  header.hero h1 { font-size: 24px; }
+  h2 { font-size: 20px; }
+}
+@media print {
+  nav.toc { display: none; }
+  .layout { grid-template-columns: 1fr; padding: 0; }
+  body { background: white; }
+  header.hero { border-bottom-color: var(--ink); }
+  #cite-pop, dialog.lightbox { display: none !important; }
+}
+
+/* --- P0 polish: TOC scrollspy active state ---------------------------- */
+nav.toc a.active {
+  color: var(--accent);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+
+/* --- P0 polish: Long-code auto-collapse ------------------------------- */
+details.code-card {
+  margin: 14px 0;
+  background: #fafaf6;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  border-radius: 4px;
+}
+details.code-card > summary {
+  cursor: pointer;
+  padding: 8px 14px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-family: "JetBrains Mono", "SF Mono", monospace;
+  list-style: none;
+  user-select: none;
+}
+details.code-card > summary::-webkit-details-marker { display: none; }
+details.code-card > summary::before { content: none; }
+details.code-card > pre {
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-left: none;
+  border-radius: 0;
+}
+@media print {
+  details.code-card { border: 1px solid #ccc; background: white; }
+  details.code-card > summary { display: none !important; }
+  details.code-card > pre { border: 1px solid #ddd; border-radius: 4px; background: white; }
+}
+
+/* --- P0 polish: Paper popover ([[ref]] popups) ------------------------ */
+[data-ref] {
+  color: var(--primary);
+  border-bottom: 1px dotted var(--primary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+[data-ref]:hover { background: rgba(26, 74, 140, 0.08); }
+#cite-pop {
+  position: fixed;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 14px 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  font-size: 13px;
+  line-height: 1.5;
+  z-index: 1000;
+}
+#cite-pop[hidden] { display: none; }
+#cite-pop .cp-title {
+  font-weight: 600;
+  color: var(--ink);
+  margin-bottom: 4px;
+  padding-right: 24px;
+}
+#cite-pop .cp-meta {
+  color: var(--ink-muted);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+#cite-pop .cp-key {
+  color: var(--accent);
+  font-style: italic;
+  margin-bottom: 8px;
+}
+#cite-pop .cp-link {
+  display: inline-block;
+  color: var(--primary);
+  font-weight: 500;
+}
+#cite-pop .cp-close {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 16px;
+  color: var(--ink-muted);
+}
+
+/* --- P0 polish: Figure lightbox (native <dialog>) --------------------- */
+dialog.lightbox {
+  border: none;
+  padding: 0;
+  background: rgba(0, 0, 0, 0.92);
+  width: 96vw;
+  height: 96vh;
+  max-width: 96vw;
+  max-height: 96vh;
+}
+dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.92); }
+dialog.lightbox .lb-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  gap: 16px;
+  position: relative;
+}
+dialog.lightbox img {
+  max-width: 90vw;
+  max-height: 84vh;
+  object-fit: contain;
+  cursor: zoom-out;
+}
+dialog.lightbox figcaption {
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 14px;
+  text-align: center;
+  max-width: 700px;
+}
+dialog.lightbox .lb-close {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  background: none;
+  border: none;
+  color: white;
+  font-size: 28px;
+  cursor: pointer;
+}
+
+/* --- P0 polish: blog/talk mode active-H2 highlight (opt-in) ----------- */
+body.aris-blog h2 { scroll-margin-top: 24px; }
+body.aris-blog h2.aris-active-h2 {
+  background: linear-gradient(to right, rgba(26, 74, 140, 0.06), transparent);
+  border-radius: 4px;
+  padding-left: 12px;
+  margin-left: -12px;
+}
+</style>
+</head>
+<body data-page-node-id="DjHJGF3DSsHSZxSwdE3Gqd" class>
+<div data-page-node-id="GIaDt5cPP0Lux9GNRCWlFh" class="layout">
+
+<nav data-page-node-id="CHYYBenKwHSA2ezqCRHwSk" class="toc">
+  <h3 data-page-node-id="xR1lx0wElV8A7aGneAwRKM"><!--pnid:cRzrG0rBeSFvqas90Y3STp-->Contents</h3>
+  <ol data-page-node-id="wk5RLvHkB891FpzKQPBrVP">
+<li data-page-node-id="coZzpy21Eb94KXCGKUTF6s"><a data-page-node-id="bR63EA4lXTdAlhYj4cyYRV" href="#先看结论"><!--pnid:p7zBCDDddT3tuVJo2m9mku-->先看结论</a>
+</li>
+<li data-page-node-id="PhNO8pAIu4gCIFVJxEMZff"><a data-page-node-id="hMwlf800SdUr8SeNbkDCML" href="#一底层原理为什么折现的是现金流而不是利润"><!--pnid:ROfcuT0QyVcGZTbDu0gT2N-->一、底层原理：为什么折现的是现金流，而不是利润</a>
+<ul data-page-node-id="AwdSNjR7BihLLMxl5E9vBp">
+<li data-page-node-id="SnQgMlvixHGgLB7GagPvvX"><a data-page-node-id="MKnPQTst7peC1N5PccwXiu" href="#11-利润是记出来的现金是留下来的"><!--pnid:9p4rxIS17OtjEofv7FA0eB-->1.1 利润是记出来的，现金是留下来的</a></li>
+<li data-page-node-id="2HGh7CdyjU4XyhRPz79pKD"><a data-page-node-id="xO17Ygn4Lvo2GZa4HdrZeE" href="#12-为什么现金流要自由"><!--pnid:Qp775cTr683RZhxvZ2hEKs-->1.2 为什么现金流要&quot;自由&quot;</a></li>
+<li data-page-node-id="nrQJV6y5s3O3uXKmzTpv20"><a data-page-node-id="6YGnn4MbA0N08Kkm8PMqdE" href="#13-为什么未来的钱要打折"><!--pnid:WiADzYkxazDCuakK9hOFIm-->1.3 为什么未来的钱要打折</a></li>
+<li data-page-node-id="Z7tmP5kQMiCVXHQNQ3JyDM"><a data-page-node-id="u0hvOX6U7gf5odt5u58UPf" href="#14-三个命门"><!--pnid:k94HvhZYE1Jf60hGOo4Zk0-->1.4 三个命门</a></li>
+</ul>
+</li>
+<li data-page-node-id="67uubflwDF06TPWXWagqug"><a data-page-node-id="xREsxkccK4fMiG21Y1ulRy" href="#二完整计算链条五个环节"><!--pnid:fEJeDFpsS9DpZlMQnrfGgY-->二、完整计算链条：五个环节</a>
+<ul data-page-node-id="5R2agQUBVwiIyj7VEoEPRK">
+<li data-page-node-id="WMsSQ4yNNycqadxXzjO4xR"><a data-page-node-id="ZzmkLociGrbi0PFy1ZVYRl" href="#环节-1预测收入"><!--pnid:PfM55LqE0DgX7ZwUNjblsb-->环节 1｜预测收入</a></li>
+<li data-page-node-id="Nfvcws2Ahix8AGO2uSc2at"><a data-page-node-id="24ka0xy6wniqL1Wrx6rAdP" href="#环节-2从营收到-ebit"><!--pnid:TKCICO8H5vfCiaDVHIVZbL-->环节 2｜从营收到 EBIT</a></li>
+<li data-page-node-id="X1kLWGCYBGetZ3gpdoCo7K"><a data-page-node-id="VUjibtamvZfSPDAX9aTmzp" href="#环节-3从-ebit-到-fcff"><!--pnid:K44Dg8mKuKUSwQ5lVlXDTQ-->环节 3｜从 EBIT 到 FCFF</a></li>
+<li data-page-node-id="krTbkUDd0MbmZq3h8XIaJ3"><a data-page-node-id="dXcg3SbYP0Z6iIzWYhUbqK" href="#环节-4折现率-wacc"><!--pnid:E3Y0ZhBSwnxtb478IE70EM-->环节 4｜折现率 WACC</a></li>
+<li data-page-node-id="h8ih7HqRArix9q9OV2enWy"><a data-page-node-id="JfnSIgQnkfRVrmrYjvtzpU" href="#环节-5终值与加总"><!--pnid:kbSgFWbI48vwlmb12zco2d-->环节 5｜终值与加总</a></li>
+</ul>
+</li>
+<li data-page-node-id="J43V3DEuYGnLDbcZO6JXiP"><a data-page-node-id="qsdOBFLIBtaWOAhWWlec68" href="#三长江电力完整走一遍"><!--pnid:0AvZ6yjpWb1B7MeBib6jiw-->三、长江电力：完整走一遍</a>
+<ul data-page-node-id="0aA3m2gHIhXqbEPH1PW0ZN">
+<li data-page-node-id="BCRhYuP2TMu4FqI97aI78g"><a data-page-node-id="UnXd7h4Ix30jIliQ2VsaS7" href="#31-先看懂这门生意"><!--pnid:oVEuaY3HJCmS7aWwtvK5DC-->3.1 先看懂这门生意</a></li>
+<li data-page-node-id="VgexqLs0CVQ2juBNnSel7k"><a data-page-node-id="yLmcXM5kTrQm956mNq0ctX" href="#32-基期数据截至-2026-09-30-的-ttm"><!--pnid:KopYqpLaqz5RMdAG9TwmaJ-->3.2 基期数据（截至 2026-09-30 的 TTM）</a></li>
+<li data-page-node-id="MYG7B2yoGjPglXXKAVJ8RO"><a data-page-node-id="RAkgl280k1J5upiovs4tsK" href="#33-假设设定"><!--pnid:tKUBymqDQc3nL51n32F1Vn-->3.3 假设设定</a></li>
+<li data-page-node-id="HW7nJg2WTV8ewhidCWQ5ml"><a data-page-node-id="C9TGruMjoY4hkU9uUcVwli" href="#34-现金流预测单位亿元"><!--pnid:Y40Y3Jj4rwPv76SGx8razO-->3.4 现金流预测（单位：亿元）</a></li>
+<li data-page-node-id="K6TtKA7NF4qTRsP5OVy23t"><a data-page-node-id="FSY1G5xDFrZFvdlvRIAbxG" href="#35-折现率-wacc"><!--pnid:mvskgj7OOCD0tmKflAEAmM-->3.5 折现率 WACC</a></li>
+<li data-page-node-id="pLfFwfDCbr0hlwJIG8FBNc"><a data-page-node-id="cc7BvFI23loeONNVsOArXX" href="#36-终值"><!--pnid:rrN6a5QdyhgS5HtCGLJeTk-->3.6 终值</a></li>
+<li data-page-node-id="1ALbwQxGwo4Gd2mHN4Ngd8"><a data-page-node-id="w0mTT3YQWuzYWKUhijBEIp" href="#37-估值结果"><!--pnid:VJytU7aeidUsGBDIT4vr2o-->3.7 估值结果</a></li>
+</ul>
+</li>
+<li data-page-node-id="zr4pTSbb9RD5GVyxTtW716"><a data-page-node-id="cOK1hacI6N8o5waOnddhoC" href="#四这个结果该怎么读反向-dcf"><!--pnid:UcPGo5L4F2eUaaYcIZ2mwu-->四、这个结果该怎么读：反向 DCF</a>
+<ul data-page-node-id="Vc7fpEaFcoea691T0sK1aD">
+<li data-page-node-id="xaleV4YxoG6qBVUicUSchE"><a data-page-node-id="u1UmjEum1M4d7VShsRPlK6" href="#41-把模型倒过来问"><!--pnid:RWuIuMTkzlerDcZCD8JKUg-->4.1 把模型倒过来问</a></li>
+<li data-page-node-id="RE2VBCl6PvE56ORSWe92YB"><a data-page-node-id="mACaETV7V9oRDLxkwK0gcO" href="#42-这-251-个百分点意味着什么"><!--pnid:jTssRmWXzG1sIfd4floCNF-->4.2 这 2.51 个百分点意味着什么</a></li>
+<li data-page-node-id="nGv1LWcFqSrWQCCNViz05v"><a data-page-node-id="uTGtzW9TlK2AEAn8BlgB5Y" href="#43-差距的三种解释"><!--pnid:tOEPEWkjLEgN0MGZfPZQWl-->4.3 差距的三种解释</a></li>
+</ul>
+</li>
+<li data-page-node-id="CLXop30u8YRuuqED5IFsPe"><a data-page-node-id="h2PhI4484zcEFFTuIiPXTN" href="#五读结果前必须知道的软肋"><!--pnid:qL71R5B37vNEFcAJkgst5i-->五、读结果前必须知道的软肋</a>
+</li>
+<li data-page-node-id="ojBO4vRVc97E4eF5ZKzZWU"><a data-page-node-id="N6j6w2vYa54CjSVCIlrSg0" href="#六三十秒复述"><!--pnid:ds6vRINftlgpVKP4P4agW9-->六、三十秒复述</a>
+</li>
+<li data-page-node-id="1bx0XW0k0rrstfYemVpJkx"><a data-page-node-id="8Iys9HsA7RcGl61QPNZbTy" href="#附图案例趋势"><!--pnid:IKrKFCEbZObYfXF7OfwaJx-->附图：案例趋势</a>
+</li>
+</ol>
+</nav>
+
+<main data-page-node-id="B4q9U7hEhOmrWkYIzzd3mE">
+<header data-page-node-id="HVF3HA3iBC5JP6QdMDVJ5V" class="hero">
+  
+  <h1 data-page-node-id="88XHs7xj6muLCRiCbqZsRr"><!--pnid:WnmHkhBEIVqXuGt1VqO8U0-->DCF 估值学习手册</h1>
+  <p data-page-node-id="tyquDmph23AiBXHdJDPBUq" class="subtitle"><!--pnid:DTlgHh4eQWCAHQj6h9h2pI-->以长江电力（600900.SH）为完整案例 · 全文公式 LaTeX 排版 · 约 45 分钟读完</p>
+  
+  <div data-page-node-id="BBRp8fYCx3z0POCmLjImcL" class="meta">
+    <span data-page-node-id="FGL3Si3LBWDCxwcRM1o4fK"><strong data-page-node-id="ULTLnQ0Ub4M9WpaFAudWmI"><!--pnid:qZQKQhCLINi9KsudFXuvWR-->Source:</strong> <code data-page-node-id="l7S4N7UrHWGrLxEchGtc1l" data-pnid-children="VLkvHFLETDKxTZQm7as4np">DCF估值学习手册.md</code></span>
+    <span data-page-node-id="FXD3BUCUBng6qzOUreEIwN"><strong data-page-node-id="tWW9p2gF7bLo6dklNssvTN"><!--pnid:vvPsY8PJAn85oEb0wN9dJd-->SHA256:</strong> <code data-page-node-id="IKSBT4nP0tm5wP5wx44O4U" data-pnid-children="PmqEdVmt3unR6RcjZFUrV3">2c6904c2177f</code></span>
+    <span data-page-node-id="LGnU1bK1gtYQrTrnvbk1QY"><strong data-page-node-id="aSwLdAfVuAoWcKL2FcS6ZB"><!--pnid:P0dgIuhvX24S5SxkR2G9O1-->Rendered:</strong><!--pnid:aoivrpeZNhnfHuZWzyvmJm--> 2026-12-13 14:19 UTC</span>
+    
+  </div>
+</header>
+
+<h1 data-page-node-id="DGE1gHI9aCcRWeZ3AbzEUE" id="dcf-估值学习手册"><!--pnid:NH6kY8v3pkOViPkLOAR73V-->DCF 估值学习手册</h1>
+<blockquote data-page-node-id="n2PqBktaJzksnXRMJAsGLi"><p data-page-node-id="02npPJUIs3GeT3FX6WQMcu"><!--pnid:HXKMuwfJGEgWppLhtd3MlL-->以长江电力（600900.SH）为完整案例 · 全文公式 LaTeX 排版 · 约 45 分钟读完</p>
+<p data-page-node-id="sDqwh1CPJEVnaUkAEsvpWE"><!--pnid:DC7mUTSgRsDQGkjFDgLq4t-->数据标注三级：<strong data-page-node-id="MmlZb9229ERavMJmuMUjPk"><!--pnid:NC19KoF5BJLlh0FNH37GRl-->一手</strong><!--pnid:5CLs7jEAsGIXcvI86AwZG5-->（年报 / 季报 / 交易所 / 中债 / Damodaran 原站）、<strong data-page-node-id="gwtoSdVcNrgaNFTPoFPUO9"><!--pnid:4FruF0gq1p4UfX8mObbxxK-->非一手</strong><!--pnid:FOsSapF6uIIDdeE8eZpo9U-->（机构一致预期、第三方行情站）、<strong data-page-node-id="lZHp82Fx4pYqEkVjrDw6hN"><!--pnid:4TxgoI4S2buQf7wEQKVk3T-->假设</strong><!--pnid:8tiEgWjHPQnRkMhrqSRlyn-->（本文显式给出，可被质疑）。</p></blockquote>
+<hr data-page-node-id="9ZHjTsAt8EkJIRvZ0IFHiZ">
+<h2 data-page-node-id="1XdPuW9YsYEVAoyWIWKOqj" id="先看结论"><!--pnid:yut1OxpGXUknIiEboZDb6v-->先看结论</h2>
+<p data-page-node-id="SdVa1bVVEgf2oZL2DDdpmp"><strong data-page-node-id="OmSJwVSYBN6PBB9L10RUhe"><!--pnid:MWarVUAEedKOeN2gY6CKTI-->DCF 只做一件事：把一家公司未来能自由支配的现金，全部折算成今天的钱，加起来，再减去欠的债，除以股本。</strong></p>
+<p data-page-node-id="X6kLdRXwjCtLwCbPQ4ToK0"><!--pnid:ul3AXKQF3RgLHlGNNIcJWY-->写成公式只有两行：</p>
+<p data-page-node-id="GE7gPjPb8VOVmjH5mXxOH2"><!--pnid:dP777XGF2vvvWR1YbYrzyF-->$$ EV = \underbrace{\sum_{t=1}^{n}\frac{FCFF_t}{(1+WACC)^{t-0.5}}}_{\text{看得见的年份}} + \underbrace{\frac{TV}{(1+WACC)^{n-0.5}}}_{\text{看不见的年份}} $$</p>
+<p data-page-node-id="oRK71VLTc9OWz1dbPooQig"><!--pnid:BXi2TighYQYNfxgi4aqQPC-->$$ \text{每股价值} = \frac{EV - \text{净负债}}{\text{股本}} $$</p>
+<p data-page-node-id="lbx5WvM6T1QxFek3C52bYU"><!--pnid:VF56J0l1MUKvwDtdj7WZsX-->$EV$ 是企业价值（Enterprise Value），$FCFF$ 是公司自由现金流，$WACC$ 是加权平均资本成本，$TV$ 是终值。四个符号，就是 DCF 的全部。</p>
+<p data-page-node-id="FwmU4dACh2N9obzJTnlmoI"><!--pnid:aHsLwuQJ2jgNlNUBVAlkSI-->本手册用长江电力把这套链条从头到尾算一遍。算完你会得到一个刺眼的结果：</p>
+<div data-page-node-id="me6z72F52lJR4d2a7DXPhW" class="callout callout-good"><div data-page-node-id="o8VGS61Z93Y2mOQoynJC0I" class="callout-title"><!--pnid:tqQTKtHp5wtnRVbDMntChe-->OK</div><p data-page-node-id="4RzBlVD16mT8diQVPy8czL"><strong data-page-node-id="5Hzn2zy37rzZcwNbfFW6Eb"><!--pnid:2qxxo5vLkrSSmJ2hXDHTPp-->按 CAPM 教科书方法算出 $WACC = 4.48\%$，长江电力每股值 71.82 元；而 2026 年 12 月 11 日的市价是 30.64 元。</strong></p>
+<p data-page-node-id="LwR1C4I9wyzUFVOnIZJqRv"><!--pnid:Avw8K7AG2dBNn7V3WBA9Op-->⚠️ <strong data-page-node-id="tOqpI9kUERzZwFdPAJlcXh"><!--pnid:iRH3OaVfefLPjJNqKDGOLY-->把模型倒过来算：市价隐含的折现率是 $7.00\%$，比 CAPM 高出 2.51 个百分点。</strong></p></div>
+<p data-page-node-id="VPswvr3luimnfEBVega0VB"><!--pnid:ZfIyOteDtUajSVEQAFuk5a-->这 2.51 个百分点，就是市场与教科书之间关于这家公司的全部分歧。读完全文你会知道它从哪来、意味着什么，以及为什么 DCF 的真正价值不在于"算出一个数"，而在于"把分歧量化成一个可以辩论的数"。</p>
+<hr data-page-node-id="5gkd50wHDL1ju6LbGnMAot">
+<h2 data-page-node-id="D4g03xU4bK2vRZEbiNjO7c" id="一底层原理为什么折现的是现金流而不是利润"><!--pnid:V8x4yO2JwIxQ9T8704dikH-->一、底层原理：为什么折现的是现金流，而不是利润</h2>
+<h3 data-page-node-id="1bfKL6E3PsZv11zZfL7Nej" id="11-利润是记出来的现金是留下来的"><!--pnid:FZr7FfOfuz03RYLSJezIyB-->1.1 利润是记出来的，现金是留下来的</h3>
+<p data-page-node-id="AJhjayxGs6dp3m78IiKVLF"><!--pnid:DF7mZc6695bnTaIEHeIzCO-->会计允许折旧、摊销、减值、递延等记账动作。一笔钱花出去可能分十年摊进成本，一笔收入可能还没收到钱就计入利润。所以<strong data-page-node-id="oHArcPQRuwSdTqqVtCJ6IC"><!--pnid:7gwrdrolSHwPhrfYYSh1GQ-->利润回答"应该赚多少"，现金回答"实际拿到多少"</strong><!--pnid:bpZjA2dXtIkYGQv0VMxzgL-->。估值只认后者。</p>
+<p data-page-node-id="5DViJcVVdSudUPA8PyREz7"><!--pnid:cQjuvSxDLHA3PIKY6EJ0VV-->最直白的例子：一家工厂花 100 亿买设备，会计上这 100 亿不算今年费用（那是资产），但钱今年就出去了——算自由现金流必须扣掉它。反过来，往年买的设备今年计提折旧 20 亿，这 20 亿让利润变少，但钱并没有流出去——必须加回来。</p>
+<h3 data-page-node-id="Wd3a1GzA0g5Rup7l2KZDz7" id="12-为什么现金流要自由"><!--pnid:mIXdBjT7inQ8XTKy6qPrI6-->1.2 为什么现金流要"自由"</h3>
+<p data-page-node-id="O6IYmG5QeMp65S56qgV1No"><!--pnid:2z2t7XwCBmvZXPhEicm4ey-->公司赚来的现金不是想怎么花就怎么花：缴税、买设备、补营运资金，这些是必须花的钱。扣掉之后剩下的才是"自由"的——可以分给股东，也可以还给债权人。</p>
+<p data-page-node-id="yjh6TudpdwKfEbTBML17UZ"><!--pnid:mAJQJWJTF0To2P55PI9zCB-->DCF 用的 $FCFF$（Free Cash Flow to the Firm）是<strong data-page-node-id="K8TgKZyYIm8nlPJ1y0BAvc"><!--pnid:6bzZuKUVF2U2jHhIIa8dwb-->在还利息之前</strong><!--pnid:3PSSHD9jVNk0AVrtSJ908w-->的自由现金流，因为它同时属于债权人和股东。配平原则只有一条：</p>
+<div data-page-node-id="uMKs1QsRTnjhiU77EZ3xQa" class="callout callout-info"><div data-page-node-id="QiJXd9s7NLVWGE72n8GM5X" class="callout-title"><!--pnid:3GJ72CVKEiLdloGT5nG40F-->现金流归谁，就用谁的要求回报率去折现。</div><p data-page-node-id="rj7gIoctwch2Qd9Jea2n60"><!--pnid:Qti9meUhyx2weBBDLuqgys-->归全体资本提供者 → 用 $WACC$；只归股东（扣完利息后）→ 用股权成本 $R_e$。两者混用是 DCF 最致命的错误，等于把同一笔钱算两遍或漏一遍。</p></div>
+<p data-page-node-id="gnGcB0zyW8Wb0hSrnPQ087"><!--pnid:XT1syud3fIKjOeaB59igG1-->同样出于配平，求出企业价值 $EV$ 后要减掉净负债才得到股权价值——因为 $EV$ 是全体资本提供者的，债权人拿走应得的那份（净债务），剩下的才是股东的。这和"公司清算时先还债、后分给股东"是同一个顺序。</p>
+<h3 data-page-node-id="tEIdYPvZAkrEBtBtx9OTFC" id="13-为什么未来的钱要打折"><!--pnid:hcvHqsnw2qNawDtPIfTBZg-->1.3 为什么未来的钱要打折</h3>
+<p data-page-node-id="2iis2bnPSOI4tPsbNf96a2"><!--pnid:35d2LCdRTv8eCaRQHF21TU-->两个理由：</p>
+<ul data-page-node-id="OxiS9WO8hAQRhr1HUdUPFA"><li data-page-node-id="AVjR3AAmc5Kmba4Gmr15SX"><strong data-page-node-id="ggjXSCXHXvbwrKWGld2tBq"><!--pnid:rgav2Fq87OKVJSG3cu7WFa-->时间价值</strong><!--pnid:PTjPJ93FedXTZjQFtfQ5qm-->：今天的 1 元可以买国债生利息，一年后才到手的钱天然更不值钱；</li><li data-page-node-id="wbZZQeL37EttQnKDQIvC46"><strong data-page-node-id="PFkexIaLU1EUEVLvg6EWJB"><!--pnid:0b1n5jLOGvTk9z2OSZsHCq-->风险溢价</strong><!--pnid:qO7L7iC4aymZDxvShHr9IS-->：经营有不确定性，承诺给你的钱可能变少、变晚。承担的风险越大，要求的回报越高。</li></ul>
+<p data-page-node-id="531l68s7XTNxcRhQPct9kz"><!--pnid:00TJtlsZX5eRID07z2y1YV-->折现因子就是这条逻辑的数学表达：</p>
+<p data-page-node-id="gmmyrDCqIR8aB1e3PripvN"><!--pnid:xwfwO7C9dzjD9uG2Ees4Pb-->$$ DF_t = \frac{1}{(1+WACC)^{t}} $$</p>
+<p data-page-node-id="uIwboO73CMeeuiXqQaUprm"><!--pnid:SUpQlOIF7UMEdYNDOvTN6P-->$WACC$ 越高、$t$ 越远，$DF_t$ 越小。同样一笔 500 亿的现金流，放在第 1 年和放在第 5 年，价值差好几成。</p>
+<h3 data-page-node-id="hVrqAMtTMCI7cVfPYhfcCy" id="14-三个命门"><!--pnid:EcYfroTmMJO3dRCD57h30J-->1.4 三个命门</h3>
+<p data-page-node-id="21eDj5hAbZT1YPIgagU0Ss"><!--pnid:ESNC2nCu1bBmML5yfiFlqj-->整个 DCF 模型只有三个输入真正决定结果：</p>
+<ul data-page-node-id="frvQujahBv7G9sLxcsx8BZ"><li data-page-node-id="uvi5E2aZc5dbvdWSv9p3B6"><strong data-page-node-id="PR5rXdv2TlGz94w49Mdy5b"><!--pnid:dI3RCz20B81zqd4dDWqFmW-->$FCFF$ 的大小</strong><!--pnid:zkwfN8qDayJDvBMcBY1vcH--> —— 取决于你对业务的理解；</li><li data-page-node-id="iIzCufmyIxsqdfJ2pnUW5v"><strong data-page-node-id="hm0WRVRAVcmjLoaQEmkNG2"><!--pnid:E1TOqcwecroT6iGPlfGZ64-->$WACC$ 的高低</strong><!--pnid:sZQIc9bnWgQ0dAl2e54lNF--> —— 取决于市场环境和对风险的判断；</li><li data-page-node-id="Y5wjMPHnKCmFNJCweWp4TF"><strong data-page-node-id="fAcesvT2UekIxl1SzKG9A0"><!--pnid:9cNDxEzXtdiC4j0sm0t2dO-->终值 $TV$</strong><!--pnid:T01kKkqvCJdgEyuI0d4Z4j--> —— 预测期之后所有现金流的压缩包。</li></ul>
+<p data-page-node-id="kl2EjQVPWbCGuxgrsrjUnO"><!--pnid:TpzKMZi2AhIv5iKoHyMum5-->后面所有计算都是在填这三个数。</p>
+<hr data-page-node-id="yiZeIHlwXCFeaWyq5X7uuf">
+<h2 data-page-node-id="LSfwqsoeKRjJv6f5XjiPdu" id="二完整计算链条五个环节"><!--pnid:ZaMLmnBS5NkSkr5HEl5ceM-->二、完整计算链条：五个环节</h2>
+<h3 data-page-node-id="KwhGkayLpd06SzjlpQ8rtC" id="环节-1预测收入"><!--pnid:fjBuHBprHQ9tsSVfJvZo0a-->环节 1｜预测收入</h3>
+<p data-page-node-id="d4pVIliUvOO0GywsLB8ex1"><!--pnid:MR1tkPpWpjPOi52igy6Qe2-->$$ \text{营收}_t = \text{营收}_{t-1} \times (1+g_t) $$</p>
+<h3 data-page-node-id="lCymzI0HyV57Pj1XH6Z4Tn" id="环节-2从营收到-ebit"><!--pnid:nPk4oOyRSeXrod8u4dq9mr-->环节 2｜从营收到 EBIT</h3>
+<p data-page-node-id="xcBgZI5CfHxUmxuST5MkS6"><!--pnid:l9iUyraropOjooTtt0Fx5t-->$EBIT$（息税前利润）是<strong data-page-node-id="P2ge1sxAFkNx6AlQ2OSgy8"><!--pnid:EZxrwjDyFePRPCDGcZ8wAA-->不扣利息、不扣税的经营利润</strong><!--pnid:dAp4k1F5e2yzdqsoi1IqCl-->，衡量"这门生意本身赚多少"，与借了多少钱无关。这一步是把"经营"和"融资"切开的关键。</p>
+<p data-page-node-id="7l4DzpG5nxkqWUArMe4bTM"><!--pnid:mokjHE6HJk8GSQ0CYoWWD1-->实务口径（假定无大额营业外收支）：</p>
+<p data-page-node-id="SqxJjf98WuIbMsodHiNK0L"><!--pnid:LwY3u5LSy8qnmv9T8x0N2d-->$$ EBIT = \text{营业利润} + \text{财务费用} $$</p>
+<h3 data-page-node-id="ZsCUbCRaRKea8J9wEg5n3Y" id="环节-3从-ebit-到-fcff"><!--pnid:MSZyPBBFYgzdpGpyXx2F7D-->环节 3｜从 EBIT 到 FCFF</h3>
+<p data-page-node-id="lklaFoLUmGGT3o4ezLaRyW"><!--pnid:3MqpCrfIFwL4v6fwLGQgeD-->$$ FCFF_t = EBIT_t(1-T) + D\&amp;A_t - CapEx_t - \Delta NWC_t $$</p>
+<p data-page-node-id="G9R1wsOQVxIGklPlbPc1Xe"><!--pnid:eOvEWotS3AEKIGNeFgMh2z-->逐项看它在做什么：</p>
+<table data-page-node-id="FtvRVwZf0cc2ouW0anXjTg"><thead data-page-node-id="OfdeolykImhxoekLzQu4Dj"><tr data-page-node-id="nE3oyGnngkak2H09rJX7VF"><th data-page-node-id="iehnANoOFEZd0eAzYmJA6E"><!--pnid:tbfa5FYbDY6M9hKBt5E9eW-->项</th><th data-page-node-id="G6RyXPqrRsiX3O3KLW0hw4"><!--pnid:iHZJbyDnMhnaznrcpTbMXg-->含义</th><th data-page-node-id="WLxAVc6qlqViRVA9pSVvN0"><!--pnid:DUDfqSv0u6aWLWjsHb1QOW-->为什么加 / 减</th></tr></thead><tbody data-page-node-id="3dBpAnbEj5yYymp3m6OhV1"><tr data-page-node-id="wfOoNWyyuTTdcybHQEem4e"><td data-page-node-id="nROqHrHKOvwq7Q0BBBqORy"><!--pnid:dhHRRiZ81lh9cxHlyHMk2T-->$EBIT_t(1-T)$</td><td data-page-node-id="JqbpMNd2wScjSyq6jH57az"><!--pnid:5dOpkS6Hx43eXvGxzXoZI5-->税后经营利润 $NOPAT$</td><td data-page-node-id="9YBesy3X4RdVyJ8MY9ACMZ"><!--pnid:qjJntRxdBZNGeKrLP1HRj3-->生意赚的钱，先缴税</td></tr><tr data-page-node-id="iA9z5qjhgWr4sVnIRsdzAw"><td data-page-node-id="KltnGBX7oz7iKJWb08J88C"><!--pnid:cNHjNc0e3qvOj2Mzmwsne0-->$+D\&amp;A_t$</td><td data-page-node-id="Z3OQpDOwpU6nkGS6fxPF7D"><!--pnid:nNo8pBjnftIoOEwbCCMpwJ-->加回折旧与摊销</td><td data-page-node-id="1qfPt4VGAJMUcXV3QIu1ia"><!--pnid:5voi08ndOjXc1P9XePOohx-->记账成本，不是现金流出</td></tr><tr data-page-node-id="waLnBw3E77z2T9ApsHPhPK"><td data-page-node-id="givWwWEGJz2jDMTYwldVFW"><!--pnid:bx2f1T3j1a9caIEIe5wgPT-->$-CapEx_t$</td><td data-page-node-id="fOqWaOVOEZU98ZqezQhLi0"><!--pnid:8ysUClapTiiiER1FTWrEzd-->减资本开支</td><td data-page-node-id="qRHBYa1NspPIL3AkJGthCO"><!--pnid:8xyb2hDabtqaw2pLVOygmf-->真金白银花出去的</td></tr><tr data-page-node-id="SNeVsxuXKHRxc8aLGAJRv2"><td data-page-node-id="uylaISvT23UVgbkBXBp33a"><!--pnid:rzj8SrRpWlhaLwhXhQ8KmT-->$-\Delta NWC_t$</td><td data-page-node-id="7y5GcSphdU4JKyxTBKHw5j"><!--pnid:HvRUOctFRII3yzXtIg0EKl-->减营运资本增加</td><td data-page-node-id="SN4gVqWqQVmLkQ52DV2nl6"><!--pnid:ncdJaFiXlceFio3rAcJ4Tn-->生意扩张要压进去的现金</td></tr></tbody></table>
+<p data-page-node-id="TeqbFl1inuXzKWgPfpIaii"><!--pnid:EM9R0qfJxOYzCobQ1cDhGj-->其中<strong data-page-node-id="Sy5dXlDok1dn9r4V2MT5ke"><!--pnid:9DXrx3k0s9BDPYXGsntaID-->营运资本</strong><!--pnid:MD1VMgphTixbPIKlyJPXwm-->（NWC）= 存货 + 应收账款 − 应付账款，它是"生意运转必须先垫进去的钱"。收入增长通常会带动它增长，这部分钱不是利润，却实打实地被占用了，所以要减掉。零增长的公司 $\Delta NWC \approx 0$，这也是为什么成熟期的公司现金流最好算。</p>
+<div data-page-node-id="w3TnMbxa83jaZqGrjjKy5w" class="callout callout-warn"><div data-page-node-id="9NzgYVzmndxepSi5IZSrPt" class="callout-title"><!--pnid:YYoH4nm2sHTkk5urASgoLk-->为什么用 $(1-T)$ 而不是实际税率</div><p data-page-node-id="ln5YHuoZuYWfRyFweMyFw8"><!--pnid:dNwxltoUGVviWJU9uZNe0C-->利息能抵税（税盾）。若先扣利息再算税，抵税的好处会被算两次。标准做法是"先假设全靠股权融资、按全税率算税"，把利息抵税的好处单独放进 WACC 里的 $R_d(1-T)$。</p></div>
+<h3 data-page-node-id="QaDYQRnc6KdHXLVLkGytMF" id="环节-4折现率-wacc"><!--pnid:ZLBQCROEdrKotgaCq6JQlO-->环节 4｜折现率 WACC</h3>
+<p data-page-node-id="vBastBH52McJP40lan1AIU"><!--pnid:ve8ldMFtb0fEz2YaQoPE8u-->$$ WACC = \frac{E}{D+E}R_e + \frac{D}{D+E}R_d(1-T) $$</p>
+<p data-page-node-id="foIIGRJNZw3BI3xx6zgsPz"><!--pnid:J1ps15m4ppLCdZN5osVhi7-->其中股权成本 $R_e$ 用 CAPM：</p>
+<p data-page-node-id="qD03MgqyfNgUHWUPwwahj4"><!--pnid:oeu5UBgb6mv7CIRsN1NGAK-->$$ R_e = R_f + \beta \times ERP $$</p>
+<ul data-page-node-id="ImF43VNBS6AYxWYh1CsPdz"><li data-page-node-id="UtwVnAHGZ250PpcLob0sX8"><!--pnid:dpkzpoyrpI7Zet5PvdkjGI-->$R_f$ 无风险利率：一般取 10 年期国债收益率；</li><li data-page-node-id="s7DEL2AG408ypHgozsafUQ"><!--pnid:k7v9fC6zJ9IYuS47EU90DC-->$\beta$ 贝塔系数：这只股票相对大盘的波动放大倍数；</li><li data-page-node-id="9lgEP4WlcciBrv1B82MotD"><!--pnid:zfLNrSQWS9ibQxB2VKLuzR-->$ERP$ 股权风险溢价：股票相对无风险资产的长期超额回报；</li><li data-page-node-id="tGQVMSX67HTeqnVE9RAwNM"><!--pnid:cdgxh77jivHSzEyMyQxvTK-->$R_d(1-T)$：税后债务成本，$(1-T)$ 就是利息抵税。</li></ul>
+<h3 data-page-node-id="ViTR1xHqwBs9z4IZy1IWPw" id="环节-5终值与加总"><!--pnid:Gc1mMkS6qCiQk6uOVULU6V-->环节 5｜终值与加总</h3>
+<p data-page-node-id="QM5pMRrxIGOxElnqq8Iljv"><!--pnid:DGUTildG5r8X3mYTpnack3-->预测期（通常 5 年）之后公司还会继续经营，终值把这"后面所有年"压缩成一个数。最常用的是永续增长法：</p>
+<p data-page-node-id="fTyupNJmKZlmxcSiXEOBIr"><!--pnid:M0rUKqkqaoQRypQ24BCbm1-->$$ TV = \frac{FCFF_n(1+g)}{WACC-g} $$</p>
+<div data-page-node-id="5g1Ej9T5WXsPlIDi5cnv1K" class="callout callout-good"><div data-page-node-id="3AMtzIQj8tcq3znmwkvDhi" class="callout-title"><!--pnid:e0Sz1SWVgnWHQIkTpsrodD-->这个公式的直觉</div><p data-page-node-id="03S6fimZ4QPY9rt0PvaRVm"><!--pnid:fcLvvnvR6bW5b8wdEJpd5i-->它是一个等比数列求和。假设现金流永远以 $g$ 增长、永远以 $WACC$ 折现，无穷级数之和正好收敛到 $\frac{FCFF_1}{WACC-g}$。分母 $WACC-g$ 是"折现率比增长率高出多少"，这个差越小，终值越大——这就是终值对折现率极度敏感的数学根源。</p>
+<p data-page-node-id="YccJYumGMqrklTvPgSqBft"><!--pnid:oXYXlKcpWd2rBnILSTwFFM-->⚠️ <strong data-page-node-id="5kYN0D6siq0bqkNnybCswm"><!--pnid:azFub8SNshJckEEbRClo30-->铁律：必须 $WACC &gt; g$。</strong><!--pnid:10wZgpvfRXdLOC3hhXbd2w--> 否则分母为零或为负，终值变成无穷大或负数，模型直接失效。实务中通常要求 $WACC-g \geq 2\%$。</p></div>
+<p data-page-node-id="7lByo8S7JdFEvMma3D8YMT"><!--pnid:PGPTdqKy1vx4EufL4LmeiD-->最后是一个实务修正——<strong data-page-node-id="qyCvmBPnwoegV5eKWLwM4t"><!--pnid:mIkB7DzcqhO2MCUOghIS1v-->年中折现</strong><!--pnid:UK2ulC2dEome5LSY8HnLlM-->：现金流是全年均匀产生的，不是年末一次性到账，所以折现期数取 $t-0.5$ 而非 $t$：</p>
+<p data-page-node-id="KvlassPCPY2zXK47tlJQMH"><!--pnid:LJeRBXaybgeKjNSgmhBk2J-->$$ EV = \sum_{t=1}^{n}\frac{FCFF_t}{(1+WACC)^{t-0.5}} + \frac{TV}{(1+WACC)^{n-0.5}} $$</p>
+<hr data-page-node-id="rPPOL1XnZQHklZIxcs2cat">
+<h2 data-page-node-id="lLq0fXxn00d8UFB7Lf8fLo" id="三长江电力完整走一遍"><!--pnid:BXQ46Hu0Lahod46WXKq3AE-->三、长江电力：完整走一遍</h2>
+<h3 data-page-node-id="BftreEk3EexFjUOg94Suzs" id="31-先看懂这门生意"><!--pnid:V5YumXShlYbbDS4PUs7Khm-->3.1 先看懂这门生意</h3>
+<p data-page-node-id="UOkWjFDJYHFRZuL1rkXozK"><!--pnid:jmC1VE5r7thEx7RfMLuLtx-->长江电力（600900.SH）运营三峡、葛洲坝、溪洛渡、向家坝、乌东德、白鹤滩六座梯级水电站，是全球最大的水电上市公司。三个特征直接决定了 DCF 怎么算：</p>
+<ul data-page-node-id="KtJiLi58VPECl9pVa7PkNM"><li data-page-node-id="UCBAOOCm8T6KMikuZ4Ghl4"><strong data-page-node-id="zBlQpdnFkZNFvYzLGRJdB8"><!--pnid:mNukNcp2y3dT5xqlbIMU7q-->收入看天吃饭但无周期性</strong><!--pnid:hlbCWDDppwc4RZRkbzSoZ4-->：发电量取决于来水，年际波动，但没有经济周期风险；</li><li data-page-node-id="eCQG6R5mxR8LJthc6QRs2v"><strong data-page-node-id="4Vi3n6bgCLw6jk1hUgGjZV"><!--pnid:7nomeT9BbX8qhQ2m5QacKf-->折旧极大而资本开支极小</strong><!--pnid:6gETf0jAPKOV5DrzCip7hg-->：水电站建成后主要成本是折旧（记账），真正的现金支出只有大坝维护；</li><li data-page-node-id="SHHcaukxY0KqoUXBC10fNN"><strong data-page-node-id="IN1gecCKiJOOTky5hDNoon"><!--pnid:2qXN2TDyGFBGFHBhu8JIWn-->营运资本几乎不随收入变化</strong><!--pnid:W6y55wDNxrJeeTvto9ojAD-->：水电不囤存货、不给客户垫资。</li></ul>
+<p data-page-node-id="HcfYKubldCAIt5yuijty2p"><!--pnid:T0ND4LrK6EfkfMfLUch1an-->三条合起来意味着：它的 $FCFF$ 会显著大于净利润。这是它作为 DCF 案例最漂亮的地方——现金流和利润的差别被放大到肉眼可见。</p>
+<h3 data-page-node-id="ftSO8OVCjM9ynpnFz0vB46" id="32-基期数据截至-2026-09-30-的-ttm"><!--pnid:055Asw8ZxPBymy4B35Vsen-->3.2 基期数据（截至 2026-09-30 的 TTM）</h3>
+<table data-page-node-id="EHmKGF3yaKrMcGOaSEHJ8P"><thead data-page-node-id="X8Dd1yW2FtSlwD5w8kr7Xi"><tr data-page-node-id="z6EmrsS8m8oHq5OGr0Ts3R"><th data-page-node-id="1jJkG76Erf3DZfwKd70zaE"><!--pnid:MLWakg96a5LU9lMGKgGp99-->指标</th><th data-page-node-id="QtEUz71rB31GDgepo0TvDN"><!--pnid:gNWMjNbGlThj0dehkGw1t8-->数值</th><th data-page-node-id="IDnegBxzgHv3ObGoGiPDwn"><!--pnid:tl0xdAD9EDzSM2UNIjHsA0-->来源</th></tr></thead><tbody data-page-node-id="TeAcplzYSbpFfhRMrBiu1j"><tr data-page-node-id="syZKdArWVQM2uThozfyqOL"><td data-page-node-id="jUqastNlLDdJHZjDNsFexP"><!--pnid:LSAawZdOiOh8Tq7Y9i69DX-->营业收入 TTM</td><td data-page-node-id="Nvbn4GIibP9SFSEihwfk6S"><!--pnid:tHUV8odZFUWRW8QjCn7yMV-->835.57 亿元</td><td data-page-node-id="XBM9B1eGalHE1xtbpq7I3o"><!--pnid:wMIYEhZPuIKLKGnHyoqCZ9-->2025 年报 + 2026 三季报（一手）</td></tr><tr data-page-node-id="Re8hBwH25KC5Yyw2MDRCUC"><td data-page-node-id="Q1Z12bhTaqVY5xmQJiYGBy"><!--pnid:9yNjXjpjoKaCTxvMD9CvWl-->营业利润 TTM</td><td data-page-node-id="hxYPixVnqw17OEJbS3DZGw"><!--pnid:wy80nDwkK1FP0W44F5ONmg-->407.50 亿元</td><td data-page-node-id="mVuxLFGqnik6WZeqaG05Ri"><!--pnid:FzPqH6kIPbEbCpBseKd3uk-->同上（一手）</td></tr><tr data-page-node-id="StcuSvxmX8N4mcl1k8vHkN"><td data-page-node-id="6jdBMCEQTKhtDWaxXRRKXK"><!--pnid:EpFYkjM0wK8h2F4QqLKGYE-->财务费用 TTM</td><td data-page-node-id="PLqAk523BIxodlhf1cizcj"><!--pnid:IsFzWtgMf4Wl2HiV37D7FF-->83.59 亿元</td><td data-page-node-id="EyceEo94qYr2dxVBvtzYHt"><!--pnid:qrpejSaEmhcYSWT9Fbf7YU-->同上（一手）</td></tr><tr data-page-node-id="UQn36z18TpEa2GI7N9urgc"><td data-page-node-id="20AcSC4JojT2wT16pzsJjB"><strong data-page-node-id="fBx55O07Q1TYSdVj87trne"><!--pnid:8O3pZge2Pz9AS5bzx9L4fJ-->EBIT TTM</strong></td><td data-page-node-id="LcFEnEWv7cw9AxfktssRDm"><strong data-page-node-id="VC4FYR4b8kMtZrCcinsjml"><!--pnid:dSkuUwMZ33AetV8FLBc9XB-->491.09 亿元</strong></td><td data-page-node-id="1m73MqiOzCaWJOjDJGqZ23"><!--pnid:AnlPZVjq1McyFVMZoQCc1Q-->计算：407.50 + 83.59</td></tr><tr data-page-node-id="EuyimhP8smBQGtPGkLcBMf"><td data-page-node-id="MhB8n6UfDv43c8NMcBXFJi"><!--pnid:92MaWl5cqnUPsGgBzAQKRY-->EBIT 率 TTM</td><td data-page-node-id="FJkHWRii4Ou8ycPilyuycu"><!--pnid:mNL9WnDCrGHmxtZcnxdceP-->58.8%</td><td data-page-node-id="b4PCMvuXmjxc6Y3IXhy7mC"><!--pnid:plwGPtKWN9QqqCLywFvZiB-->计算</td></tr><tr data-page-node-id="9kdlRac2cYBzR8G7SXaBYz"><td data-page-node-id="YHtrkF4M8NqSYm5uxcKi9v"><!--pnid:8wkvEQ5vmHz5GSu4RhBABG-->折旧摊销（2025）</td><td data-page-node-id="JmOWoowvdxTzl4HzvknD3N"><!--pnid:dOnobEz1gaGdXWyLCN5wpU-->约 198 亿元</td><td data-page-node-id="IUbNY8XKwPt5h6m0rcy3K2"><!--pnid:TAPmlFoc3fTQqYjSXvdCSR-->固定资产折旧 190.89 亿 + 无形 / 使用权资产摊销估算（半一手）</td></tr><tr data-page-node-id="Z2coqF8KRWZgRKVQjSWYIN"><td data-page-node-id="XHi285JX8JQynnb2zRJ4Qm"><!--pnid:yl5QVbesN4PaCEp1UwNKrT-->有息负债</td><td data-page-node-id="5DuqqmrJwysVNEdZuLaHvX"><!--pnid:ej5jSznbnECZrhtX2DBMYL-->2,832.24 亿元</td><td data-page-node-id="mgl1si3LXi75s6h6ovyg8q"><!--pnid:EjoBXV5adXC4wikNhHpr4P-->2026 三季报（一手）</td></tr><tr data-page-node-id="bD7aAtZyJ2PAdXxBPodb3p"><td data-page-node-id="8vnp4gBzMzbQu2P3CC1KFp"><!--pnid:3mXTG8aJNdli3tkcmPu0k4-->货币资金</td><td data-page-node-id="aX7x3pqbb82RCiVKdzbyYV"><!--pnid:zYmitKouyLjr0b4LxCSKOK-->94.54 亿元</td><td data-page-node-id="Edkc6hk5GqXDxPTaqgg6sK"><!--pnid:FWGEtwIibNSz0xEYJlDTDX-->2026 三季报（一手）</td></tr><tr data-page-node-id="bSyyOOvGaKx0mXVSYGYrCy"><td data-page-node-id="idOJ7DlCHJwdQjAh8VBSxo"><strong data-page-node-id="rG6dsuyS1Bo01CWmk93A8O"><!--pnid:Gc8zo1JRDlGUznsh46fghe-->净负债</strong></td><td data-page-node-id="x6F8nz7au5Km44nqTTHs6p"><strong data-page-node-id="ygc9XWETsmgIV4TSgPHacy"><!--pnid:xJnMp2PqQ9k1S72ahRpohV-->2,737.70 亿元</strong></td><td data-page-node-id="ulMv6gO8tHuRdQag8BCquR"><!--pnid:Z1IfrPOtlxeXPlgvQkHydl-->计算：2,832.24 − 94.54</td></tr><tr data-page-node-id="3j0uWJ1yoLkBgQA1yeoaGl"><td data-page-node-id="JZNRNQU5AOdzexUwogVoWS"><!--pnid:x9i3OeSpYK72HC5wyd9xoa-->总股本</td><td data-page-node-id="YPE7US9TTLusLyDsMbwWrF"><!--pnid:y8D9rRto6ovkbEneGroHi6-->244.68 亿股</td><td data-page-node-id="aClFSlBfs0i5Ph8cdxpyJf"><!--pnid:tXMuaF22yUWMMgzLCLPem7-->2026 三季报（一手）</td></tr><tr data-page-node-id="LSE24xztWGKr5ToW7Xsw1B"><td data-page-node-id="9McIA2V5zP3aJwIGyv0r5D"><!--pnid:5NCYHXxEisDwfyGgJK8yIr-->收盘价（2026-12-11）</td><td data-page-node-id="4ZSNWzLJSQ4xJZd6qIONhD"><!--pnid:5EkvQy9Bt9axx3AMXNFDxr-->30.64 元</td><td data-page-node-id="jLuqGkGnN85mPwERcHqDcU"><!--pnid:yaLjuvPRd58V3pOIOzXi3D-->交易所行情</td></tr><tr data-page-node-id="luRKXVUlM5e8m6PDnsWauC"><td data-page-node-id="1CPQAPlwdtTnbjrIgVtZrU"><!--pnid:DdMi3NSgdTNlpmbiqiN7K6-->市值</td><td data-page-node-id="ZxrfQuzObGaSgIYflnO0gP"><!--pnid:Dxz8GJLMV2Wu1cTOdAMqtN-->7,497.06 亿元</td><td data-page-node-id="Vt9fumxVPRJIBNe0w1nrdB"><!--pnid:AIHYm2StKGRXWHETz73Mr8-->计算</td></tr></tbody></table>
+<h3 data-page-node-id="2xleEn7AeYtEljLNrGVvLO" id="33-假设设定"><!--pnid:jz2wqSQTbEswZ32ghl9p09-->3.3 假设设定</h3>
+<table data-page-node-id="lTqjJlKfSZI3KLCGocaSC0"><thead data-page-node-id="UeznBbjyBwdhDes19xLPN6"><tr data-page-node-id="Q7vfKrCTZ4T4UPdxxcrOsW"><th data-page-node-id="Q3Bdht4WioEOKwJ0aFZzVg"><!--pnid:eCokHVVZP5u6nuakttCFHu-->假设</th><th data-page-node-id="Q4Ddn1tk9cJ4IeD7NyFenq"><!--pnid:URkwPgrnIrziNmMSRZWB0J-->取值</th><th data-page-node-id="e830bv3EaSN7AOYonVQw7K"><!--pnid:lyHhIVuPWWGpYw1yGqaqaV-->依据</th></tr></thead><tbody data-page-node-id="GAbW8YtUSmoBbj5UARPf0P"><tr data-page-node-id="JdS40hthvCxN7XPDtoDTcD"><td data-page-node-id="7soSnpEiMrpoTSK1585quh"><!--pnid:Hy3zj6h6dGkpeGIla9MTTP-->2026E 营收基数</td><td data-page-node-id="SSAZzjyyHcwwnFvFfl3Z29"><!--pnid:k7E1aYqP4BpfB1Lwbh7taq-->843.84 亿元</td><td data-page-node-id="TyS1N5wtnrXiI7pRHHgYBO"><!--pnid:kSjJL6UpJrpTW0K4igJFQ8-->32 家机构一致预期（非一手）</td></tr><tr data-page-node-id="kjA8o4Qaeh7skodrxkJ5cl"><td data-page-node-id="2O9UCzjDeVshdAab2SH3Kh"><!--pnid:AWKz5LvaIR6QXI23WOQB8S-->2027–2031 营收增速</td><td data-page-node-id="pdkPkOgDxUu5UTteNTEeVO"><!--pnid:GpiwQR1W5uXmG3b2Y1U6HK-->3.8% / 1.1% / 2.0% / 2.0% / 2.0%</td><td data-page-node-id="UKceWKnLvz3cifsIaGQnTH"><!--pnid:6ySESxGf6yvH6DhcEpGt6u-->2027 为乌白电站并表满年；之后按通胀级增长</td></tr><tr data-page-node-id="fTNVIdWvp1bMMWPumQBC1Y"><td data-page-node-id="FpWTthv7vM7s8UgWif5qXD"><!--pnid:Yy5mJg2eiMFnVLdIEZzNum-->EBIT 率</td><td data-page-node-id="QIdlAnblRXQZpnWHO9VpTA"><!--pnid:Mo7TkUBrVrhYzs9Hkjaj9a-->58.5%</td><td data-page-node-id="s50Q1KUJFB1gfJJbD4M1jF"><!--pnid:DSAiJ7RpWQYZdqVZ2MMtCa-->略低于 TTM 的 58.8%，偏保守</td></tr><tr data-page-node-id="A3Wi9IcUgeUIMvot6oZxir"><td data-page-node-id="lMtB0uhzKwdiJetIWNNnh5"><!--pnid:ipmM6wI3Jz0AuIHHEVhyfH-->所得税率 $T$</td><td data-page-node-id="xvcfsheV7IYQphkAeOdWgs"><!--pnid:s607iZlZBua3CX0FMVfcXb-->16%</td><td data-page-node-id="uvrBbBPyvSEH6jKwCnRWcy"><!--pnid:6fYBr8wiCdMofQdFoycNPE-->2025 年报实际有效税率 16.27%</td></tr><tr data-page-node-id="eWrmLe4AYtV3FBUDyg2kbd"><td data-page-node-id="9N5CxzEom4pDekw5g1Av4w"><!--pnid:ce52rRRhQKYTs8Ghaji8Sz-->折旧摊销</td><td data-page-node-id="P7N5SXTm2SojvxkaJf7Zj1"><!--pnid:61J4tIGSxBwwaM2oeI8EaN-->200 → 180 亿元</td><td data-page-node-id="woV9ehEc2cFC6kfVuYs6Mp"><!--pnid:JtbX6o12DxhiYVFu7gxZsW-->存量电站折旧逐年递减</td></tr><tr data-page-node-id="CIlTNGqabBNMxPd2K6Yh8T"><td data-page-node-id="SkLqgkzdqKnOTl3MRsOBoT"><!--pnid:lG7FBmxeEygizkR4Tc4e12-->资本开支</td><td data-page-node-id="Iqh9TjGE1UKrSp59F0IbaK"><!--pnid:fkRAIwcinnOMXKwf6lyrfH-->110 亿元 / 年</td><td data-page-node-id="QH3Q6jhXmXQwCwhKOG7EAE"><!--pnid:HYsWW8I2l9PWe4VH4GfzSL-->2025 年购建长期资产 184.88 亿、2026 前三季 60.28 亿，取偏保守的中枢</td></tr><tr data-page-node-id="ELBcLKCHVTLMyvhaJhS6AK"><td data-page-node-id="ARYsUhdhiINjfiJUxWJf7b"><!--pnid:2XhYlsn9L0zp1zjjrFJ10V-->营运资本变动 $\Delta NWC$</td><td data-page-node-id="lGOHEzbD0VW44Gv7EJ6rcT"><!--pnid:7ioMJg0aQ1J3RuVpXdEV2s-->0</td><td data-page-node-id="9uYoaUJU4n2ddEvTxzKfC1"><!--pnid:LLoa5l6QIyD2olngF7zOfX-->水电特征（见 3.1）</td></tr><tr data-page-node-id="nGyeP4DWw1ViWgleifw1I2"><td data-page-node-id="PYDGxspGz7KGjOfxpXjjH9"><!--pnid:fTElzcjojKbQutolXfgYbr-->永续增长率 $g$</td><td data-page-node-id="vWTvcuA4w4i9T358BDkw6f"><!--pnid:emnNwHAwWdwBW3PFSeRnjn-->2.0%</td><td data-page-node-id="Gl4pJNDocKUhrPj4SowYEz"><!--pnid:2sKEhqrJiaPc9dU9SDOuCg-->不超过长期名义 GDP 增速</td></tr></tbody></table>
+<div data-page-node-id="nW5rMI4tYYrTqSCCyswElo" class="callout callout-info"><div data-page-node-id="UjDDrp0fuo4oQPmOire3Ta" class="callout-title"><!--pnid:A6Aj11PDbetvCGHebGD1Xy-->Tip</div><p data-page-node-id="ZeLKd2YwgSRCC7ELaPdo1x"><!--pnid:cE1eTfE4qCb2uUbgWbYJh2-->每一个假设都可以被质疑，这正是 DCF 的性质：它是一个"把假设写下来、接受检验"的框架，不是一台"吐出唯一真值"的机器。<strong data-page-node-id="fgVAgL4PW8hD5EmAgmmpn1"><!--pnid:7TU8Ga49VBhEMeDhuFKnFS-->写不出假设依据的 DCF，等于没做。</strong></p></div>
+<h3 data-page-node-id="6VxwztDw4SWkpMq5dvvl0g" id="34-现金流预测单位亿元"><!--pnid:SiunVlDf2Gs9nFqK9lTxrg-->3.4 现金流预测（单位：亿元）</h3>
+<table data-page-node-id="NlBm6HWJRb9FdxfyNa5aTg"><thead data-page-node-id="zLvvgMZSLZS3X7TpY4MNno"><tr data-page-node-id="qhbnwDLI4XWPIyrmOLer7g"><th data-page-node-id="Z3uUohReVRas9mVMqXvfuF"><!--pnid:wPVvgvTEdJCZUS85bWVZUe-->年份</th><th data-page-node-id="mWtg2BPLnIiiBsap72dEMC"><!--pnid:uLKCZzY2Qpyzaqv9nBxtVG-->营收</th><th data-page-node-id="gBggWXlcRRzYcebppEK1Ez"><!--pnid:6JnOhgP0g4C8Cs9F2ysNPn-->增速</th><th data-page-node-id="sVvR56zZ8qSR7zzSWhdZdc"><!--pnid:OU7iFhERXg7wW8cdBfxGRR-->EBIT</th><th data-page-node-id="avnrpHTBmuRGvfaX1l2PFh"><!--pnid:wtecdyTPgbQUb8aBiIGxnO-->NOPAT</th><th data-page-node-id="OCTpPPX3YnUM885thuhJJi"><!--pnid:F71dvkhAJPuSagNDy2vNgS-->+D&amp;A</th><th data-page-node-id="215mbDDY4nW4R6VbUkQ0dN"><!--pnid:K6HeeW19nbJpOEghlBwguE-->−CapEx</th><th data-page-node-id="T260S2Hy6MZ91qjyz5NbKn"><!--pnid:QW0gvfa4Due0hk1n7uj47d-->=FCFF</th><th data-page-node-id="5yCKXHo6eyuwz8QikdqdxH"><!--pnid:VdyDKV3mOO3X809BOI2tUx-->DF</th><th data-page-node-id="hRTnnAi9Fqy7J9LROpWbMS"><!--pnid:WmOfWY5w18yjYqagNAgcxf-->PV</th></tr></thead><tbody data-page-node-id="6AtMBNg8RstMidyO9IUsd5"><tr data-page-node-id="0peOvlGD1x2hZUrvdkvSb5"><td data-page-node-id="1UW2P6qXWOxipApRl7NWvs"><!--pnid:vzqm8MPsYcMqO570hJsFAL-->2027</td><td data-page-node-id="KIjajfYFHTCww4PxrxM9l4"><!--pnid:d5UCwaC20MU0MYa8HjSZRT-->875.9</td><td data-page-node-id="2Juzc3BQPhazGkTOyuhWLM"><!--pnid:64tppKTNsUxTOUl2Q0RphL-->3.8%</td><td data-page-node-id="wrroNgHn9Fhk9Y6YpG8OO3"><!--pnid:3wdieeJOZlFAGllVx3aKhp-->512.4</td><td data-page-node-id="2wUNl0fKmvp4b8pMu9RsJE"><!--pnid:8GQtcH5bIddS07JKgAJc3D-->430.4</td><td data-page-node-id="2xJufVI8Xg0LV4KSGSAPyj"><!--pnid:QW68gEp9D4f3Vzv6hcIEXD-->200</td><td data-page-node-id="GrUaGYMm3J2bqEtrRSxdUS"><!--pnid:LeOlqaKiwxco4UooGd9h5W-->110</td><td data-page-node-id="Xt6zBnWD1i26miL6MnK4tx"><!--pnid:zk8zrWyPddnn4cLfVoN8q8-->520.4</td><td data-page-node-id="P4XldU9x4BJQXz3lkybqNw"><!--pnid:9tRA3HaeEnf1i3foly32xX-->0.9783</td><td data-page-node-id="RWBWAxFjbEMzGYXsyVzGxp"><!--pnid:K634hyofJaQPDmQHUfHLeN-->509.1</td></tr><tr data-page-node-id="lbrRzdzFSvxAqNqNtdZSad"><td data-page-node-id="rnfwiGSRCsa2IIyKp5X1jZ"><!--pnid:yqgsKQ9l3fV06OBPRRvd76-->2028</td><td data-page-node-id="PQxQMjgzLU9eGsahX6lWHy"><!--pnid:P1xikcs2Be1H3Mm98aJNeM-->885.5</td><td data-page-node-id="kG0x5LQoZyVpvvH90tF9ZF"><!--pnid:DIDcCnSGSIiDcKYTg8cE46-->1.1%</td><td data-page-node-id="HSAr6YQElHgkSp2fa52MSM"><!--pnid:WDWmCQSVSYTxZ28zI24vEC-->518.0</td><td data-page-node-id="i8j3J36YaRDlSyPUVhqQHu"><!--pnid:NuaDEVMpbADkfq6EAOLAqe-->435.2</td><td data-page-node-id="9SSZa17tiQfXsJnhiYXT6p"><!--pnid:gMaKrtNNLE5Vfr1kiBOEQ8-->195</td><td data-page-node-id="2g89UbRAGntuIHfmnJQcGU"><!--pnid:0DQnYJjHjETXteGvJKcePt-->110</td><td data-page-node-id="fsUlxe0knr85fu7fpTkn82"><!--pnid:m68xL2aXXnO27eFgVr2E3Q-->520.2</td><td data-page-node-id="uFlAG8CoFoMXyHqFEUBMZi"><!--pnid:VKf34tOUBaP16Gy61tR9YA-->0.9364</td><td data-page-node-id="2cwJYZLrMND0TsWsW6eTXj"><!--pnid:InxcFpM15ZyoGccCOoAahR-->487.1</td></tr><tr data-page-node-id="UYPpxwdXEIK89is1mjNVWY"><td data-page-node-id="Kj2GSCDIWcabAEd4NqG6pe"><!--pnid:jfpe2iCBNgV40EDJQhBkQG-->2029</td><td data-page-node-id="riGSeW5SDlYnFDA7aGaSAW"><!--pnid:yvJAyoPLshHGQDC5ksBHRo-->903.3</td><td data-page-node-id="8GOM6vwfzhs1zHRtrS57yW"><!--pnid:0Df4sI52VXf3dwZBpG4dJ9-->2.0%</td><td data-page-node-id="UCMP4gPidIj8Q3aHUBBSsC"><!--pnid:Rb0i2KrXbXJaTSVAWxC46t-->528.4</td><td data-page-node-id="lZxSO2yfBPlh2SEpRRuje8"><!--pnid:CrPjHUE8SiLyUAFhNJlUPh-->443.9</td><td data-page-node-id="6wTj0r7Xrl8mtaXY2cesKl"><!--pnid:keOSTx0MnFP1HkGVGz8vzj-->190</td><td data-page-node-id="CTBM0LkWHmoVS4y80Mw4PU"><!--pnid:pgUWUouNWVoJvALNYJaKp8-->110</td><td data-page-node-id="nxU6kXeTb4En9t0bCMDxta"><!--pnid:LhslxKAPMWSEXCBvdBX77M-->523.9</td><td data-page-node-id="eSDsYocUIV5IYXMA3igaij"><!--pnid:OG2tnnmiAKqAXz71E2yt0R-->0.8962</td><td data-page-node-id="cwERKEolTEgc5ra5fqX28s"><!--pnid:LhHR7PvvlV33IoLrAC1cUV-->469.5</td></tr><tr data-page-node-id="9i86kzjbjq9KXV7Wsqp1jt"><td data-page-node-id="1ZEg5ObbrcX4MstQkmxNRU"><!--pnid:6LFRvUXmvh6uI5jukjF0Ec-->2030</td><td data-page-node-id="L27Cebf1ULTbnpWNpP8D6Z"><!--pnid:MzGJ67CGdBmTFogg47IYio-->921.3</td><td data-page-node-id="cnLEWtXlamW0SBrNo60e8P"><!--pnid:qiMHozdp7jH1OahQ0lbM5z-->2.0%</td><td data-page-node-id="cVbodn52jc7TVGX6auzvEm"><!--pnid:OvEvOH0iYInrcbfN95V1db-->539.0</td><td data-page-node-id="MRetNLe4HgD9PVwTKx3hqC"><!--pnid:1NddZycaeX0XE0jjuOqq8E-->452.7</td><td data-page-node-id="WG7nu4QCQE1eg2zn4I0Yx9"><!--pnid:QQoPVh6iY6EXtDCqrlTezF-->185</td><td data-page-node-id="srfRLZYQwBXs6u09XCIZHy"><!--pnid:pJr3F0A59cY9wtL9JmZPDv-->110</td><td data-page-node-id="DzhEUd7Q9sc5Et35oqiMnW"><!--pnid:UeMg8gDzIiv7XqtIlC5rpc-->527.7</td><td data-page-node-id="GNvFd43UhYrqtqyrCUG9sG"><!--pnid:FPUkQUjosVEyxcazzKGWOH-->0.8578</td><td data-page-node-id="ABmzrfLUbu9PpGM4WmEVyt"><!--pnid:zm9XBbUqmkgqXoqxGy02v5-->452.7</td></tr><tr data-page-node-id="eG5k4CQtQNAmJpaOSeQcUN"><td data-page-node-id="TAZtuHhRBlNHnCzmgj5kND"><!--pnid:h41WZDj2GZ7VWuyuLOLRM1-->2031</td><td data-page-node-id="Z6gqTZsiMAgWEidBwfqrJn"><!--pnid:dKLC8KSYWhPsXW5WFKSAtv-->939.7</td><td data-page-node-id="xyBavjG8EFR5gzD7QAGste"><!--pnid:BZ1z2CnaNUR41UiWvapgnB-->2.0%</td><td data-page-node-id="syxYjnp0uo6bcEsyTaioPr"><!--pnid:pM4mfEmMxF7x0HdPagR1mr-->549.7</td><td data-page-node-id="O6FlV8tEKYoz5sS5qwF5wZ"><!--pnid:E77vmJEHT5TCYtBuAgzlsg-->461.8</td><td data-page-node-id="7vEbbdwJrRw6dScw7kYJJS"><!--pnid:XCK4yhS6c3LgBiNSiXLyiB-->180</td><td data-page-node-id="GQVhtJw5A7g5CAudbtuVgK"><!--pnid:xkAmUoFsYX2epEOv849zbb-->110</td><td data-page-node-id="4JglQO3dKwNxVbotKIUFq1"><!--pnid:DY3SWpoCzZWNxBL739RvSP-->531.8</td><td data-page-node-id="8ysDbn0Zuw9X6OuWLCZPwO"><!--pnid:ViOLi4WnR4gwVlh2fYAMyV-->0.8210</td><td data-page-node-id="sASB12dG20NxdESyAer9qY"><!--pnid:Rv4iDVsWvRfGt0tj5ybPoh-->436.6</td></tr><tr data-page-node-id="oxFnuoz0uEcoq3dV5JddBn"><td data-page-node-id="Z4cJuzlsT3RlGqsZzFU0D0"><strong data-page-node-id="21CU9kpBQzpRNKJoANxq9H"><!--pnid:1hR7g64pZNbiBcmWvTt2TJ-->合计</strong></td><td data-page-node-id="UylQ7FldCEsbMBcV5qAcqB"></td><td data-page-node-id="27OYn9Sqk2gLG0AAp9OkgR"></td><td data-page-node-id="nvd8AK12TMha1bulMKu3y6"></td><td data-page-node-id="E4aU8SDzX6IfYwDmzCCXdK"></td><td data-page-node-id="6ZqACfk8Q92SubiYe7UM4q"></td><td data-page-node-id="8z9yyWn5mP6Ys7vYOLJ32u"></td><td data-page-node-id="Om2fKzgsonmtgsFQt0Hc6c"></td><td data-page-node-id="dLvwBpIavt9MtYNyGBCemn"></td><td data-page-node-id="rSOIWUorV3smboJM22gECG"><strong data-page-node-id="bhmBv83mvrpAq4ZRgRRf6y"><!--pnid:IGrhJ2Kb9yhVhmP1zdzT51-->2,355.0</strong></td></tr></tbody></table>
+<p data-page-node-id="tRL7k37DKWzXjxPQVkwcSr"><!--pnid:8VZv4L9oiY7hP6C0Uq96Ml-->以 2027 年为例，把那一行完整展开一遍：</p>
+<p data-page-node-id="TLRqE1NlexdjOjSBtxnFM7"><!--pnid:SmCKHzgb81SMA1B1yL9T0m-->$$ \begin{aligned} FCFF_{2027} &amp;= 875.9 \times 58.5\% \times (1-16\%) + 200 - 110 - 0 \\ &amp;= 512.4 \times 0.84 + 90 \\ &amp;= 430.4 + 90 = 520.4 \end{aligned} $$</p>
+<p data-page-node-id="MB2lg5j9btUDj7u9PducbW"><!--pnid:42WtDbIRHv7YyefkYpExQP-->$$ PV_{2027} = \frac{520.4}{(1+4.48\%)^{0.5}} = 520.4 \times 0.9783 = 509.1 $$</p>
+<p data-page-node-id="JgV9xpFc14eqQgFvMX2aVh"><!--pnid:tLJwSJX17eguSYwUjWPPBz-->两个关键观察：</p>
+<ul data-page-node-id="QceGiySvDHaIdHtEUd0EGe"><li data-page-node-id="2eG6UBRnO9khG8LMfu23ZW"><!--pnid:s7cDCg73XETcgrRHZXntvI-->五年 $FCFF$ 稳定在 520–532 亿元，几乎是一条直线——这是折旧（200→180）下降与 NOPAT 上升恰好对冲的结果；</li><li data-page-node-id="2LneBwwkRDq9VAUwcLg6QB"><!--pnid:x1TV9XpL4IUDWaGY26zeDW-->$FCFF$ / 归母净利 = 520.4 / 367.62 = <strong data-page-node-id="G0qtm6nQI5JsZWqy5BCqEC"><!--pnid:GRgWyThcX941W90wRKjLYy-->1.42 倍</strong><!--pnid:LPqtCJCNCjpgfp9RbOzSrX-->。公司账面利润里多出 42% 的现金，正是折旧远大于资本开支的直接后果，也是"现金含量高的公司值更高"的实证。</li></ul>
+<h3 data-page-node-id="aenKaWBLyP5SrQYxqwcYcz" id="35-折现率-wacc"><!--pnid:EG4JmmwP22rR2WqrqJGobX-->3.5 折现率 WACC</h3>
+<p data-page-node-id="VoMeCiiHqgYqF6jeL12Hjc"><!--pnid:gq6gjdr3CfzJ6c6fsMnoUx-->$$ R_e = 1.5245\% + 0.75 \times 5.14\% = 5.38\% $$</p>
+<p data-page-node-id="91StoKdHXNvzbga9PYaMmH"><!--pnid:SarSSSJPDgjCbI9TMojKCu-->$$ \frac{E}{D+E} = \frac{7{,}497.06}{7{,}497.06+2{,}832.24} = 72.6\%, \qquad \frac{D}{D+E} = 27.4\% $$</p>
+<p data-page-node-id="jVnMnk2QXoLB2hcXsmhTFB"><!--pnid:0nRI3m9tTSsGSxSfK72DQo-->$$ WACC = 72.6\% \times 5.38\% + 27.4\% \times 2.5\% \times (1-16\%) = 3.91\% + 0.58\% = 4.48\% $$</p>
+<p data-page-node-id="EckJsqHOddKC0L28cZ4G3p"><!--pnid:8bkov3x7la1JiSjJjPwZst-->参数来源：</p>
+<ul data-page-node-id="mmbUpSmyaJsrIEl3dJuBLM"><li data-page-node-id="tjp8AqsywmSvDyf6uF86E8"><!--pnid:pXwmIGkbHAbJsBF0EyrATr-->$R_f = 1.5245\%$：中债 10 年期国债到期收益率，2026-12-10（一手）；</li><li data-page-node-id="DGWwfwwNlZ9T97Um9wN5qb"><!--pnid:OWiQGq3nwzO8N0O3EQgr8l-->$ERP = 5.14\%$：Damodaran 中国股权风险溢价 = 成熟市场 4.23% + 中国国家风险溢价 0.91%，2026-01-05 更新（一手）；</li><li data-page-node-id="FYx2t4xaOLIQ19OfpzcVZG"><!--pnid:2Q0i51nRvSrNMuyeHQZhcY-->$\beta = 0.75$：公开数据源数值明显失真（Yahoo 给出 0.02），此处作为<strong data-page-node-id="zdTcqjHaEAqGUhYca5hUIu"><!--pnid:Fwx3oxFt2OqyYxz0QOzSyN-->显式假设</strong><!--pnid:JElmv7Ao4byMoTdWBkjlSG-->；</li><li data-page-node-id="lo07BpbAUwdBPj8OL5f4RK"><!--pnid:6jNxmOxgPi5pluh9uSGaWL-->$R_d = 2.5\%$：公司有息负债平均成本，<strong data-page-node-id="wqJIpeQdzzRHsA1b41TVw9"><!--pnid:1y6XGcwMN0x89P4WPSDsHZ-->假设</strong><!--pnid:MUsZBkRTRHsuQQnLGHVdeC-->。</li></ul>
+<div data-page-node-id="OFGP1YLTFOXLiYebnEDW4A" class="callout callout-warn"><div data-page-node-id="51JC6yMtsTEkuzYXSgLbzO" class="callout-title"><!--pnid:Go4erdNxBaCYNkST1WMNMa-->Warning</div><p data-page-node-id="4y5gHrhtGIg2bSeMxXgQfb"><!--pnid:02a6cea2eNhfVjR9MPY7bV-->注意 $\beta$ 这一项——它是四个参数里唯一"我不确定"的，也正是它把 WACC 压到了 4.48% 这个反常的低位。下一节会看到市场怎么看待这件事。</p></div>
+<h3 data-page-node-id="wbcNUAcqY4oqwr7PQBbB7z" id="36-终值"><!--pnid:tONkbFNfCKI0k6dsQ32Cj3-->3.6 终值</h3>
+<p data-page-node-id="495V5jq9oyY1mz3ClwGiil"><!--pnid:7BbeU9CL7WIFPF5ps9Y004-->$$ TV = \frac{531.8 \times 1.02}{4.48\%-2.0\%} = \frac{542.4}{2.48\%} = 21{,}869.5\ \text{亿元} $$</p>
+<p data-page-node-id="z8FFYQgBUBDTuvaYUkyz3V"><!--pnid:qeUUbVa4Huc2kNS5RuDilu-->$$ PV(TV) = \frac{21{,}869.5}{(1+4.48\%)^{4.5}} = 17{,}955.0\ \text{亿元} $$</p>
+<p data-page-node-id="DmNAasD5SOBSFSJXRAmgiW"><!--pnid:ZFGmf6ZaCuFUxyls04l0zT-->这里有一个必须记住的数字——<strong data-page-node-id="uVfQIKC9RQ5rEYWrDH19Xx"><!--pnid:6vNqogTlEWP4WQ9OqRUxIj-->终值倍数</strong><!--pnid:AfBPyn2SF59dY8jBcDWcGB-->：</p>
+<p data-page-node-id="ZqXpvwJBjEmt0xnnpMiea6"><!--pnid:vc52GMhRs68P0gBpTDCPMv-->$$ \frac{1}{WACC-g} = \frac{1}{2.48\%} = 40.3\ \text{倍} $$</p>
+<p data-page-node-id="5OKpACkNcndt0wPXoeomJH"><!--pnid:GsBKTyepW9RlcQivjOY9PX-->意思是：模型把最后一年那 542 亿现金流，当成了 2.19 万亿的资产。这个 40.3 倍，就是整个估值里最大、也最脆弱的杠杆。</p>
+<h3 data-page-node-id="IrKRakzKimolLkq9aS4ngM" id="37-估值结果"><!--pnid:nB1gSJZapUnMmq6XwTF0TH-->3.7 估值结果</h3>
+<p data-page-node-id="76xMZXMWDEkNwSbjmqKEio"><!--pnid:XeKGNhLoLfbF7BHvF3vnUP-->$$ EV = 2{,}355.0 + 17{,}955.0 = 20{,}310.0\ \text{亿元} $$</p>
+<p data-page-node-id="5pJfchrQtXI8vByAQj3fmS"><!--pnid:4LVoncwee4sKtOhPQaYlfW-->$$ \text{股权价值} = 20{,}310.0 - 2{,}737.7 = 17{,}572.3\ \text{亿元} $$</p>
+<p data-page-node-id="jLUle26n48jQBWMSu4X3jW"><!--pnid:VlcWKn0aEBHL3C0ttfmIdY-->$$ \text{每股价值} = \frac{17{,}572.3}{244.68} = 71.82\ \text{元} $$</p>
+<p data-page-node-id="YhmCtWmBh7pkdBKjgA7TO3"><!--pnid:tNWiNOCyEqPmJGwJe6Y6jh-->对比市价 30.64 元：<strong data-page-node-id="5SBrMRNKFQ31wHP4oqHbxH"><!--pnid:rpJGViag5KDuUeuAJ0a0dw-->高出 134.4%</strong><!--pnid:pRbq7FvmYtHQRNRdRFjYtq-->。</p>
+<hr data-page-node-id="m5xvKwaEWom5cv0pHcgjUZ">
+<h2 data-page-node-id="JECOwRXwVZkpTsAYh27UTH" id="四这个结果该怎么读反向-dcf"><!--pnid:jm8k6JGKAkQzWQRS6pFPlF-->四、这个结果该怎么读：反向 DCF</h2>
+<h3 data-page-node-id="eEgyUb4lksMJzGWwWsmCo4" id="41-把模型倒过来问"><!--pnid:r1EcxIiMoFnioI1dj2BrV6-->4.1 把模型倒过来问</h3>
+<p data-page-node-id="VkKjltWLTlK8NhfRorGxQk"><!--pnid:OYlvMOe7rmuu3ZEX6Fr81q-->算出 71.82 元并不算完成。真正有用的动作是<strong data-page-node-id="GjrFmLeKSuatcCIqO4QZSL"><!--pnid:uFZZ0sutdAzvL3Xo0QuTx4-->反过来问</strong><!--pnid:b75NmcKWZKdxK7je1GDt7N-->：要让模型结果恰好等于市价 30.64 元，折现率得是多少？</p>
+<p data-page-node-id="HC0QRvygoyjWN9mgD9EPc6"><!--pnid:B966Dopw835XcLkCN9JEo4-->市价对应的企业价值：</p>
+<p data-page-node-id="IhOz2zx3zmPb1Sh8wG0Aim"><!--pnid:myibG0zfjYdYWMSixo8Sfb-->$$ EV_{\text{市价}} = 7{,}497.06 + 2{,}737.70 = 10{,}234.8\ \text{亿元} $$</p>
+<p data-page-node-id="pqx7bfqthuKp2lImH2ZP1u"><!--pnid:FS82PrgWxkM5LZC8bqSdc5-->解方程 $EV(WACC) = 10{,}234.8$，得到：</p>
+<div data-page-node-id="Zhci96XVXSt6GdbuzrzVCo" class="callout callout-good"><div data-page-node-id="Zjz2FgwXj0bbqjQDHDlpW5" class="callout-title"><!--pnid:B4Z4lOnBTMvp2UlZdFbdIk-->OK</div><p data-page-node-id="hJCWgHhHlLcGGOGlq68hFv"><strong data-page-node-id="aBUQu1h1kwgGCMyF98FOtg"><!--pnid:wFS8MpACHD79OMRGURVGd3-->市价隐含 $WACC = 7.00\%$，CAPM 算出的 $WACC = 4.48\%$，差距 2.51 个百分点。</strong></p></div>
+<h3 data-page-node-id="CjsP6RzZU9mSVBG7og3soy" id="42-这-251-个百分点意味着什么"><!--pnid:FP8pOvX1woa6e3KkPWHhh7-->4.2 这 2.51 个百分点意味着什么</h3>
+<p data-page-node-id="oM4H5stOJwiluvtc3rin7F"><!--pnid:Eh1aF8XKrp10ATzDyPuJMX-->把两个折现率下的计算结果并排看（单位：亿元）：</p>
+<table data-page-node-id="mKAcktpHlpHD2ewZqHTlie"><thead data-page-node-id="2hCmUmt8LEMSFf7baJzpfq"><tr data-page-node-id="l8GEnXCbo9VdkPuWFgFsDL"><th data-page-node-id="YpmwjIn2sOVabDpqSQwOla"></th><th data-page-node-id="wmSaeRqLgG86W2VIxUoBU7"><!--pnid:NhmRVhAXzR2GYQLbJoLXc8-->$WACC = 4.48\%$</th><th data-page-node-id="fSTVeCmlXRkNSXec3WIGaG"><!--pnid:P40aczwwBHx6ot2Mbugyd3-->$WACC = 7.00\%$</th></tr></thead><tbody data-page-node-id="uNnkZMIyoKJkpHFOZBZ2G9"><tr data-page-node-id="uP74RmSU6czbbICEdnUWXz"><td data-page-node-id="JX4gbNIbuPv5e9q03WsQtS"><!--pnid:t6gkIzlOVzPa2obWslUR5M-->显性期 $PV$</td><td data-page-node-id="E0vlgYaAqgLBSArk8km9qb"><!--pnid:pn5JAhmB5LmDUFVjtQv0XO-->2,355.0</td><td data-page-node-id="IxLo6NBRO27UP9eKr6T2l0"><!--pnid:NBnudDvoq1HNWg9uqWMu2Z-->2,224.3</td></tr><tr data-page-node-id="mGZwDP0FyrSR9atBlnuvBJ"><td data-page-node-id="Vzt0nUPRdUVMBZjy4TFAq2"><!--pnid:O7KlGQWhBoROU5XyApnmP5-->终值 $TV$</td><td data-page-node-id="THH2GZ2iSmQzK1HLyDNWIX"><!--pnid:Hz9osn6SSuDkgo1vWNbZS7-->21,869.5</td><td data-page-node-id="GS51EEk0s9ErdSyxtCIQ5K"><!--pnid:2Eh0EdNUa9uPoAGwgDkQwm-->10,859.1</td></tr><tr data-page-node-id="lEfXZxPIp9cjOljAY71Xk8"><td data-page-node-id="035dVLC70dPMh45JdVLQji"><!--pnid:QymTkuBGKptZSdQzoEPrhC-->$PV(TV)$</td><td data-page-node-id="5Ifmvus7gMCSOEoVHNPidi"><!--pnid:I7ytvDGevuEHm1lgehuslQ-->17,955.0</td><td data-page-node-id="3vYiJP1G0MR5rc41ZAHD03"><!--pnid:sNfqEPhgLsBZm554Dza7J9-->8,010.5</td></tr><tr data-page-node-id="WPkjVtPpjVGQKiDskIDk8G"><td data-page-node-id="VCOxOcqBOzvJWxG2zdD8iq"><!--pnid:yyuIV9by7wb77ZidLNskdD-->$EV$</td><td data-page-node-id="Au8cp47GLqfqvFMLSYF1w5"><!--pnid:qglIsHKPeTo0mb4kHAclzr-->20,310.0</td><td data-page-node-id="jJWBiTEd1HMCIiFFlaCmmP"><!--pnid:sGTfJ9Szm31Kyq9rsAbdF2-->10,234.8</td></tr><tr data-page-node-id="sGt1D7CxQiiKTw08Gym4Ey"><td data-page-node-id="MvZlgB0Vhup9g5sG5E4tOJ"><!--pnid:Ds35JGkf4FzXyzWnWYwY8C-->每股价值</td><td data-page-node-id="vCkx1CPC7ZJ3qjGDobzKYx"><!--pnid:rJ7wsBs7bscENplB0GMXP6-->71.82 元</td><td data-page-node-id="wFR7VUS3BIC3EkYKSXCzSk"><!--pnid:gTlA45185M1sjx7rgt92Jh-->30.64 元</td></tr><tr data-page-node-id="6mOlLKIldxI8io2m5uQT9h"><td data-page-node-id="S13Zad8WiicqKVBFSRHjQ3"><!--pnid:q3buhfDPJwcO97var4OSX5-->终值倍数</td><td data-page-node-id="E24txIC7E4K6p2t4IXdFnb"><!--pnid:9nLeY14TkoCQM0dgBLKVXL-->40.3x</td><td data-page-node-id="j0SPf0WQvYjy58am6LnNQS"><!--pnid:8UmY46phMJHD3oCp8dzhVp-->20.0x</td></tr><tr data-page-node-id="kgdqON5hp6XuV8zpx4iz96"><td data-page-node-id="Cmw0I73mEfhwwmMNMNWx0X"><!--pnid:uDYlDOXvYLW50gFd2w36nB-->终值占 $EV$</td><td data-page-node-id="VOcgkmkPXhjh0LfVf6S0Ti"><!--pnid:cftrvK9jOI7weOmATgdymo-->88.4%</td><td data-page-node-id="0EPidtfBZRTgyddZQvMkBX"><!--pnid:DmgtFSZq3fNR59LfOqVk75-->78.3%</td></tr></tbody></table>
+<div data-page-node-id="LVZIMLtNTsGRG8Pkhrlenk" class="callout callout-warn"><div data-page-node-id="7sq8kP4egrcZCS3zHkNpll" class="callout-title"><!--pnid:QuWQN3DOLet8cxhNcILXxM-->Warning</div><p data-page-node-id="59khguGacEmXFMxNvM0OF2"><strong data-page-node-id="M7DfozeH53h4Tm94bYpMLf"><!--pnid:4U88jNpHw7HUQ1oyzBot9R-->盯住第一行：折现率从 4.48% 提到 7.00%，五年显性期现金流的价值只跌了 5.6%（2,355 → 2,224）；而终值的价值跌了 55%（17,955 → 8,010）。</strong></p></div>
+<p data-page-node-id="eOyoXcefUZYTa59ESAYp1x"><!--pnid:k5HzAg6aGKpekiYzwANfej-->这就是 DCF 的核心真相：<strong data-page-node-id="HWdYqd8xbtSuguFAmWaOqf"><!--pnid:qehGiO1JUv7eQHXvPHA5jA-->你 90% 的判断都压在终值上，而终值由 $WACC-g$ 这一个差值决定。</strong><!--pnid:B68U2ER6ktqeSCBRD6LZ0x--> 这也解释了为什么不同分析师对同一家公司能给出相差一倍的估值——他们争的不是未来五年的现金流，而是那一个差值。</p>
+<h3 data-page-node-id="9j22v2y5xeMFZIIypbQAUp" id="43-差距的三种解释"><!--pnid:vYZkAJnCxQ7TNrT4cCDIPG-->4.3 差距的三种解释</h3>
+<ul data-page-node-id="crWDgKbin3O4cYtFE0l70o"><li data-page-node-id="7k3IkzChT8OZ0s6UyGCJ8J"><strong data-page-node-id="87O9Ue3YL2HOCcwrQ7eeou"><!--pnid:EDUqQwNx6S5atjfJ0V86my-->市场要求更高的回报</strong><!--pnid:iyX1y0I8wwdeanuQs2VBHL-->。$R_f = 1.52\%$ 处于历史低位。若市场预期利率回到 3%，$R_e$ 与 $R_d$ 同时上升，WACC 自然被抬高。</li><li data-page-node-id="80j3hm0hLXQ3qeG90RfthX"><strong data-page-node-id="P5g56HG2oIpQLoSAm4H1ix"><!--pnid:L3kiAsoUTIN3JcPo5NsiIs-->市场认为现金流不可持续</strong><!--pnid:yekykEcOE5Wv2xVFUck4Zd-->。来水波动、电力市场化交易压价、折旧终会见底而设备更新成本上升——任何一条都足以让预期 $FCFF$ 下修。</li><li data-page-node-id="JUDjDlwTruGdH3Gh96A75W"><strong data-page-node-id="pxcFwHccB5WdzQSbtQxQVV"><!--pnid:EJGyY4uZrJnqBzY0VQvwc6-->市场不认可 $\beta = 0.75$</strong><!--pnid:DZyLe2JZmiNxJp9kv4m3tB-->。把 $\beta$ 提到 1.0，$R_e$ 升至 6.66%，WACC 升至 5.42%；再叠加更高的债务成本，7% 并非不可达。</li></ul>
+<p data-page-node-id="JqrEMCjdwS3kEv0RNGU8bl"><!--pnid:hag0lYfJUVUFlBX48PQIHL-->三种解释都不需要以"市场错了"为前提。DCF 的作用，是把"我认为值 71 块"与"市场认为值 30 块"之间的鸿沟，<strong data-page-node-id="J59LddbZkIfuvCcYZmPody"><!--pnid:OMiJbS4XPMWjUK6f8uQnwV-->压缩成 2.51 个百分点这个可以直接辩论的量</strong><!--pnid:ZNHwJ1BYhB72LZUbsJw8D5-->。</p>
+<hr data-page-node-id="q41SGG8IhsbvrcfbUjJUJt">
+<h2 data-page-node-id="SA0XsGe5D9F914YFlY8eEa" id="五读结果前必须知道的软肋"><!--pnid:RHcy1rSwB8wMYNxHztqni8-->五、读结果前必须知道的软肋</h2>
+<p data-page-node-id="hSz4JRPrPra3CGUbGjpFgd"><strong data-page-node-id="fJL8tDLnRBCPG193wv3qxn"><!--pnid:QdcrP2vLh2dtqPOmkvQQpx-->终值占比 88.4%。</strong><!--pnid:tGTEuypIMGJgzvbYL3aeTE--> 五年显性期现金流只贡献 2,355 亿，占企业价值的 11.6%。这意味着对 2027–2031 年的预测做得再精细，也改变不了结论。终值才是主角，显性期只是配角。</p>
+<p data-page-node-id="N1OHvukxUp24eU6EmWiPaZ"><strong data-page-node-id="m2tQ9ihqaYb3ua4QoEzKHe"><!--pnid:3lfPkI0LoA08wSzmwLAYyr-->$WACC-g = 2.48\%$ 太薄。</strong><!--pnid:uQ4iiC84SUllIeKUCXZz5f--> 参数的微小变动会被放大成结果的巨大变化：$g$ 从 2.0% 下调到 1.5%，每股从 71.82 元降到 59.21 元（−17.6%）；$g$ 上调到 2.5%，升到 90.80 元（+26.4%）；$WACC$ 从 4.48% 提到 4.98%，降到 58.10 元（−19.1%）。不到半个百分点的参数变动，就让结果变化近两成——这类模型天生不适合输出精确的目标价。</p>
+<p data-page-node-id="eswQqxdH7W3oqLqVQGvDgP"><strong data-page-node-id="lNV62WfVOkDpiEVON8qd7m"><!--pnid:Nc4Oz7q8WurpMuiu2rjgaF-->$\beta$ 和 $R_d$ 都是假设。</strong><!--pnid:XggBynBCr9IB910frvvTpe--> 它们不是从财报里读出来的，而是外部输入。一旦这两个数改变，整份估值的面孔就换了。所以一份合格的 DCF 必须把这两个数的来源和不确定性写清楚，而不是藏在一行公式里。</p>
+<hr data-page-node-id="zzM3qjYCKr8xswj3hP73jt">
+<h2 data-page-node-id="NKViIHYD9RkIbf90DHsA9j" id="六三十秒复述"><!--pnid:RrGRscCnQlpRr8w9NzoEWD-->六、三十秒复述</h2>
+<p data-page-node-id="nj7yDDooV8HSH0WtxdKRg3"><!--pnid:AjR4vq6C4i8BRQaDJ5l6EL-->DCF 就是三句话：</p>
+<ul data-page-node-id="NH9iIQFoYaGEBzon6Qr7rH"><li data-page-node-id="iTOFqkMpBhRf2szYElBstq"><strong data-page-node-id="YrrZSt1UEj8c3itgbGVNmX"><!--pnid:QI0UAuvjHWpt3KMSg45QaV-->算钱</strong><!--pnid:OD69YfzBHwD49Ifrj259mT-->：把公司未来每年能自由支配的现金算出来——税后经营利润，加回折旧摊销，减去资本开支和营运资本占用；</li><li data-page-node-id="lq2zaysLUtvv9mBqDTWEej"><strong data-page-node-id="XcwMg8ZCAEy84TRyWZwX5m"><!--pnid:7Q46YdlGNYETvrrQE3YolX-->打折</strong><!--pnid:bkYt1ZRsFTlPKgsYjsHSLa-->：用 WACC 把这些钱折回今天——债权人要多少、股东要多少，按资金比例加权；</li><li data-page-node-id="9IrsMAXBSAwG0x3WYk96UH"><strong data-page-node-id="hZistGFbNfGWRcPqEjVfe2"><!--pnid:piwW9JEU5lDKun35T5gms8-->加总</strong><!--pnid:ZzXKExZgn4ndWQ7WEGldty-->：看得见的年份逐笔折现相加，看不见的年份用永续增长公式压成一个终值再折现；减去净负债，除以股本，就是每股价值。</li></ul>
+<p data-page-node-id="qDaJWf0vpgqiYDvWcFganD"><!--pnid:3c3IZkiABVkaDQkI0sme7S-->长江电力这个案例的真正价值不在于"71.82 元"这个数字，而在于它演示了 DCF 最有力的一招：<strong data-page-node-id="VWayFeOJSsPesyPkYm1Zz7"><!--pnid:wclhKTj5PkZ4cCM0Dm91W4-->把模型倒过来，用市价反解折现率</strong><!--pnid:8bjaSUsxie2px6183Ae8Ix-->。你会得到 7.00%，接下来要做的不是争论谁对谁错，而是去回答"那 2.51 个百分点，究竟对应市场对哪一件事的判断"。</p>
+<p data-page-node-id="0xnhOBn1FCXBQ4p7nHZhyZ"><!--pnid:SUmp193vtxPETI4qn6gh4M-->能回答这个问题，你就不只是在算数字了。</p>
+<hr data-page-node-id="usTtjleNuewJpDe8nWLOBS">
+<h2 data-page-node-id="u3qbINiHoU14ACXwtNVEgS" id="附图案例趋势"><!--pnid:xSpYupXANWh1SC9lApcKGN-->附图：案例趋势</h2>
+<p data-page-node-id="YRX9PLl8yFtVGn38NzSWv1"><!--pnid:jq4UuJjiGdTW03NBWLJh97-->把 3.4 节那张预测表画成折线图，一眼能看出两件事：<strong data-page-node-id="srQNzt8ejiPVkiJOr21fBK"><!--pnid:4wnhhz5VsON2KrJYe2j4yY-->生意规模在稳步变大，而折现后的现值在逐年变小。</strong></p>
+<figure data-page-node-id="MDBDs0QyzPts2gAcaQ7H3I" style="margin:26px 0; padding:18px 18px 10px; border:1px solid #e3e7ee; border-radius:10px; background:#ffffff">
+<svg data-page-node-id="mwJWbL8NWN9mrTAiUVufWJ" aria-label="长江电力 2027-2031 年 DCF 预测趋势折线图" role="img" viewBox="0 0 880 410" width="100%" style="max-width:880px; font-family:-apple-system,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<rect data-page-node-id="d9DcmpKCEY2vY9dZGEMBAm" fill="#ffffff" height="410" rx="6" width="880" x="0" y="0"/>
+<text data-page-node-id="EH2y6jEHgPfXUImV6w3bvc" fill="#1c2733" font-size="16" font-weight="700" x="62" y="30"><!--pnid:Pu3vW6yceBx73IIkqO1zVC-->长江电力 DCF 预测期趋势（2027–2031，单位：亿元）</text>
+<text data-page-node-id="uJmbj52j2FhIQpHMGzG8gA" fill="#6b7684" font-size="12" x="62" y="52"><!--pnid:pBxMGPIVX3oNwSe55plIYs-->左图看生意规模，右图看折现——现金流逐年走高，折现后的现值却逐年走低</text>
+<text data-page-node-id="aGvai5wdBWTsGFL71zw0Ma" fill="#34424f" font-size="13" font-weight="700" x="62" y="78"><!--pnid:7hB9j3QdcWdQ5c15sStrPV-->① 规模：营收 / EBIT / NOPAT</text>
+<line data-page-node-id="TgrcwCVj3Hi56pjaTVs1Vq" stroke="#e6e9ee" stroke-width="1" x1="62" x2="322" y1="312.0" y2="312.0"/>
+<text data-page-node-id="ebrl3XcWEYUE3i49fxQ1mZ" fill="#8a94a2" font-size="11" text-anchor="end" x="54" y="316.0"><!--pnid:15W4WC6YUNfPuEXnhEfKaQ-->400</text>
+<line data-page-node-id="FI3w9QVPzxdzz6bnPSnTzh" stroke="#e6e9ee" stroke-width="1" x1="62" x2="322" y1="272.0" y2="272.0"/>
+<text data-page-node-id="J77rY6SZRBC74JwBxdYePk" fill="#8a94a2" font-size="11" text-anchor="end" x="54" y="276.0"><!--pnid:PVppV5G8JtqMWRhqLpGjkh-->500</text>
+<line data-page-node-id="SnS2x601l6iHTTMdlHRTB7" stroke="#e6e9ee" stroke-width="1" x1="62" x2="322" y1="232.0" y2="232.0"/>
+<text data-page-node-id="jHm2dmCkZcAyd4n6xim9Us" fill="#8a94a2" font-size="11" text-anchor="end" x="54" y="236.0"><!--pnid:ysRVTvMiNYwS8cimoGjOva-->600</text>
+<line data-page-node-id="gLSkePVZjJDE0Bdl0K0HVp" stroke="#e6e9ee" stroke-width="1" x1="62" x2="322" y1="192.0" y2="192.0"/>
+<text data-page-node-id="f4H9baOusVnpOtyiY7ilmP" fill="#8a94a2" font-size="11" text-anchor="end" x="54" y="196.0"><!--pnid:KLgTdqEowbXbnUPaW4JcgG-->700</text>
+<line data-page-node-id="2nh9jy7E2Wk0BEx7pOaEyT" stroke="#e6e9ee" stroke-width="1" x1="62" x2="322" y1="152.0" y2="152.0"/>
+<text data-page-node-id="pvMTkiHp0MSDQWclQu3biR" fill="#8a94a2" font-size="11" text-anchor="end" x="54" y="156.0"><!--pnid:qujzoxBJjSBAC83LHF42nR-->800</text>
+<line data-page-node-id="k6H3ZaC3x2MMjFrqDZuYK3" stroke="#e6e9ee" stroke-width="1" x1="62" x2="322" y1="112.0" y2="112.0"/>
+<text data-page-node-id="tyHk4eKVoZYSX7XWwV1Wsd" fill="#8a94a2" font-size="11" text-anchor="end" x="54" y="116.0"><!--pnid:04wgeioZbTOwhWjdrqEmU8-->900</text>
+<line data-page-node-id="0ScFZQ6QqlkpLQ4NJQSWVd" stroke="#c9cfd8" stroke-width="1" x1="62.0" x2="62.0" y1="312" y2="317"/>
+<text data-page-node-id="6FcGwWa8QhAKZtVK9wDlbH" fill="#6b7684" font-size="11" text-anchor="middle" x="62.0" y="333"><!--pnid:jwZE1YHSKhLVavZa2d3eEj-->2027</text>
+<line data-page-node-id="zbQiYvqLN2vfqfAenIqUeH" stroke="#c9cfd8" stroke-width="1" x1="127.0" x2="127.0" y1="312" y2="317"/>
+<text data-page-node-id="mMeMUKMDdXOCRS0Vfx1c5x" fill="#6b7684" font-size="11" text-anchor="middle" x="127.0" y="333"><!--pnid:kL7C61S5y6a6HO4ArtGiuN-->2028</text>
+<line data-page-node-id="nvhlGQe0FY7LEkDpRuOoQy" stroke="#c9cfd8" stroke-width="1" x1="192.0" x2="192.0" y1="312" y2="317"/>
+<text data-page-node-id="c4CN6NStIqJziHHug1lWcC" fill="#6b7684" font-size="11" text-anchor="middle" x="192.0" y="333"><!--pnid:PS1BZXzZuXAeKF91JkwlNk-->2029</text>
+<line data-page-node-id="PgFG6u9Wx6lpDAIq1PnV4b" stroke="#c9cfd8" stroke-width="1" x1="257.0" x2="257.0" y1="312" y2="317"/>
+<text data-page-node-id="xpRBdWimxfl7GLJeQoezbR" fill="#6b7684" font-size="11" text-anchor="middle" x="257.0" y="333"><!--pnid:vnR5AwP92OkvJkPFGtojMM-->2030</text>
+<line data-page-node-id="bUeF7P2kzvizYKJmlHSsjn" stroke="#c9cfd8" stroke-width="1" x1="322.0" x2="322.0" y1="312" y2="317"/>
+<text data-page-node-id="irYMS2leME3a7ehvDNNYRY" fill="#6b7684" font-size="11" text-anchor="middle" x="322.0" y="333"><!--pnid:4uVx6TrdK90VyjwxaulxW4-->2031</text>
+<line data-page-node-id="mA5jsbRzpt5jJIrcOFDg8i" stroke="#c9cfd8" stroke-width="1" x1="62" x2="322" y1="312" y2="312"/>
+<polyline data-page-node-id="dTMXkQcxrlxyMI5tMMRpv9" fill="none" points="62.0,121.6 127.0,117.8 192.0,110.7 257.0,103.5 322.0,96.1" stroke="#7b8798" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<circle data-page-node-id="WrrDtoPGvolVZs1Mxn0MoP" cx="62.0" cy="121.6" fill="#ffffff" r="2.6" stroke="#7b8798" stroke-width="2"/>
+<circle data-page-node-id="8Mo9P39utdMLYGBDLfjMR4" cx="127.0" cy="117.8" fill="#ffffff" r="2.6" stroke="#7b8798" stroke-width="2"/>
+<circle data-page-node-id="QBOZNAmVv7T9FPym8Z907V" cx="192.0" cy="110.7" fill="#ffffff" r="2.6" stroke="#7b8798" stroke-width="2"/>
+<circle data-page-node-id="WgZrJw7AbJgrY14EM6B5bh" cx="257.0" cy="103.5" fill="#ffffff" r="2.6" stroke="#7b8798" stroke-width="2"/>
+<circle data-page-node-id="Uit0sBQPqmCjfm2KgBZcJ0" cx="322.0" cy="96.1" fill="#ffffff" r="2.6" stroke="#7b8798" stroke-width="2"/>
+<text data-page-node-id="jHGpjmqfMEltRP9lTflMjU" fill="#7b8798" font-size="11" font-weight="600" text-anchor="start" x="71.0" y="114.6"><!--pnid:eIm93HzFw3Hoe0bUgL1NWw-->875.9</text>
+<text data-page-node-id="DcEnfUUpi2kAqUKb7MKUXM" fill="#7b8798" font-size="11" font-weight="600" text-anchor="middle" x="322.0" y="86.1"><!--pnid:Nm147JsFR3h2aZVN1QtVSi-->939.7</text>
+<text data-page-node-id="7m9sWL3KqNegX5ERiOg60P" fill="#7b8798" font-size="12" font-weight="700" x="334" y="100.1"><!--pnid:ascyZypIYGdxG378o0oeAj-->营收</text>
+<polyline data-page-node-id="snYPybo2B0FWKcuM4MKDpr" fill="none" points="62.0,267.0 127.0,264.8 192.0,260.6 257.0,256.4 322.0,252.1" stroke="#2f6fd0" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<circle data-page-node-id="XlmfAtvZ5PWhCuCjXuRX9o" cx="62.0" cy="267.0" fill="#ffffff" r="2.6" stroke="#2f6fd0" stroke-width="2"/>
+<circle data-page-node-id="k4tFJItMhpSmZPYq89N6p3" cx="127.0" cy="264.8" fill="#ffffff" r="2.6" stroke="#2f6fd0" stroke-width="2"/>
+<circle data-page-node-id="ow1C70T5mjBisRd35MsQzS" cx="192.0" cy="260.6" fill="#ffffff" r="2.6" stroke="#2f6fd0" stroke-width="2"/>
+<circle data-page-node-id="MW6vIowmIT6dAjXCLuMsIX" cx="257.0" cy="256.4" fill="#ffffff" r="2.6" stroke="#2f6fd0" stroke-width="2"/>
+<circle data-page-node-id="qeCx3rUSiEkNOcZB0l3pMU" cx="322.0" cy="252.1" fill="#ffffff" r="2.6" stroke="#2f6fd0" stroke-width="2"/>
+<text data-page-node-id="hMO5VXU7CV0KtNlUVmINR0" fill="#2f6fd0" font-size="11" font-weight="600" text-anchor="start" x="71.0" y="260.0"><!--pnid:nLbRp75Vg6SAgB6LJN83y1-->512.4</text>
+<text data-page-node-id="T0OnSCaEmdVtr9GObegGUf" fill="#2f6fd0" font-size="11" font-weight="600" text-anchor="middle" x="322.0" y="242.1"><!--pnid:JyFXqetyYtpDRiL2XESnba-->549.7</text>
+<text data-page-node-id="49nEpFXE9MauXi0P93qMJG" fill="#2f6fd0" font-size="12" font-weight="700" x="334" y="256.1"><!--pnid:CmxynWkbcalmQ2bxEYFC9X-->EBIT</text>
+<polyline data-page-node-id="UM3z12bdL92mBsIEEx9wSZ" fill="none" points="62.0,299.8 127.0,297.9 192.0,294.4 257.0,290.9 322.0,287.3" stroke="#8a63c7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<circle data-page-node-id="NQWAIcV4lDkJn7YmS0vUM5" cx="62.0" cy="299.8" fill="#ffffff" r="2.6" stroke="#8a63c7" stroke-width="2"/>
+<circle data-page-node-id="eN8Aqm2CwlimfvkCD8QI40" cx="127.0" cy="297.9" fill="#ffffff" r="2.6" stroke="#8a63c7" stroke-width="2"/>
+<circle data-page-node-id="yskdZiYeG5OFR7AlXz82eP" cx="192.0" cy="294.4" fill="#ffffff" r="2.6" stroke="#8a63c7" stroke-width="2"/>
+<circle data-page-node-id="ujltZqQLgcxOyOc3pLuqmf" cx="257.0" cy="290.9" fill="#ffffff" r="2.6" stroke="#8a63c7" stroke-width="2"/>
+<circle data-page-node-id="WcBWbkRy2YrUluBks9Zu2H" cx="322.0" cy="287.3" fill="#ffffff" r="2.6" stroke="#8a63c7" stroke-width="2"/>
+<text data-page-node-id="ajw5NRKjBBWoPD4aHEuKaL" fill="#8a63c7" font-size="11" font-weight="600" text-anchor="start" x="71.0" y="292.8"><!--pnid:CosYrAdnJpxMHsWBwDnaP1-->430.4</text>
+<text data-page-node-id="wiSpHp1KeFhqIyoLDTfzmC" fill="#8a63c7" font-size="11" font-weight="600" text-anchor="middle" x="322.0" y="277.3"><!--pnid:9e2WAZbxE6jK51620bB1lz-->461.8</text>
+<text data-page-node-id="qzelydOgaXFTp2D6jgVx0U" fill="#8a63c7" font-size="12" font-weight="700" x="334" y="291.3"><!--pnid:o6ACuBJ1D23cfGiHKLHtth-->NOPAT</text>
+<text data-page-node-id="IKW9idni5YaGHvvEcb6VFi" fill="#34424f" font-size="13" font-weight="700" x="492" y="78"><!--pnid:qX7cmLRijfAlu84cbVXnX7-->② 现金与现值：FCFF / PV</text>
+<line data-page-node-id="Skq7UUUPiYI4eq8mMyWGbf" stroke="#e6e9ee" stroke-width="1" x1="492" x2="752" y1="280.6" y2="280.6"/>
+<text data-page-node-id="mv2CP4HyTJrw9pMotLi701" fill="#8a94a2" font-size="11" text-anchor="end" x="484" y="284.6"><!--pnid:2KGgW4FZoxuLJgt3HcFb9w-->440</text>
+<line data-page-node-id="8Ov3afjchU2a0bSiPwPKaK" stroke="#e6e9ee" stroke-width="1" x1="492" x2="752" y1="217.7" y2="217.7"/>
+<text data-page-node-id="n4wpVnYp8rkgU5SDDqgWf6" fill="#8a94a2" font-size="11" text-anchor="end" x="484" y="221.7"><!--pnid:V7Qcuyg82HI42t4OrSWc0z-->480</text>
+<line data-page-node-id="Bb0w9EtiA6y9Zs5KRIQ9qy" stroke="#e6e9ee" stroke-width="1" x1="492" x2="752" y1="154.9" y2="154.9"/>
+<text data-page-node-id="bv2V0tc6H1GlSpAYDyXlPh" fill="#8a94a2" font-size="11" text-anchor="end" x="484" y="158.9"><!--pnid:MdwX8LgqXZ0i5qmZyzwAyr-->520</text>
+<line data-page-node-id="GXQOLUbylprpbG8wX8rbP2" stroke="#e6e9ee" stroke-width="1" x1="492" x2="752" y1="92.0" y2="92.0"/>
+<text data-page-node-id="51PI67ChbnvfDeLXLYsKCw" fill="#8a94a2" font-size="11" text-anchor="end" x="484" y="96.0"><!--pnid:R2El9A3oGFTSKdrPdzmdQE-->560</text>
+<line data-page-node-id="bChSxUMZrpW114l6JVDmHB" stroke="#c9cfd8" stroke-width="1" x1="492.0" x2="492.0" y1="312" y2="317"/>
+<text data-page-node-id="5RSYpBpi7YqnYxpVfp8pcO" fill="#6b7684" font-size="11" text-anchor="middle" x="492.0" y="333"><!--pnid:5gV7BpOKUyztCtQ4FJWIx0-->2027</text>
+<line data-page-node-id="QmCsupecgSAKFL3T06X1ER" stroke="#c9cfd8" stroke-width="1" x1="557.0" x2="557.0" y1="312" y2="317"/>
+<text data-page-node-id="5ScOJVxC4VfvCrgJmHh4ps" fill="#6b7684" font-size="11" text-anchor="middle" x="557.0" y="333"><!--pnid:HYGagroEfz0YFwABRYKUc2-->2028</text>
+<line data-page-node-id="AQMq08ZQ36xgW639njag7L" stroke="#c9cfd8" stroke-width="1" x1="622.0" x2="622.0" y1="312" y2="317"/>
+<text data-page-node-id="q3Z8sq2smDt7NB440h1J6W" fill="#6b7684" font-size="11" text-anchor="middle" x="622.0" y="333"><!--pnid:r69W6mAtER3Vd3iFco44PW-->2029</text>
+<line data-page-node-id="d1NdFiyf1Yk1dMXNOTHcyU" stroke="#c9cfd8" stroke-width="1" x1="687.0" x2="687.0" y1="312" y2="317"/>
+<text data-page-node-id="XnETyVzr97euzn1umSxcKG" fill="#6b7684" font-size="11" text-anchor="middle" x="687.0" y="333"><!--pnid:6ADX8hHy96BAFLsCTTdw9K-->2030</text>
+<line data-page-node-id="GAxAHcQWQnhZndNyezUjID" stroke="#c9cfd8" stroke-width="1" x1="752.0" x2="752.0" y1="312" y2="317"/>
+<text data-page-node-id="5TEIIz6IrWNs9CwgRDwfsv" fill="#6b7684" font-size="11" text-anchor="middle" x="752.0" y="333"><!--pnid:XFLwGdxTPgTGdknF9QX8PV-->2031</text>
+<line data-page-node-id="vixvdTHTCQZWZaDyVRkqrr" stroke="#c9cfd8" stroke-width="1" x1="492" x2="752" y1="312" y2="312"/>
+<polyline data-page-node-id="A2y07Kkviljox9ZX2k4RkV" fill="none" points="492.0,154.2 557.0,154.5 622.0,148.7 687.0,142.8 752.0,136.3" stroke="#d64527" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/>
+<circle data-page-node-id="6yx6LTQjbpoIvLrRkW273l" cx="492.0" cy="154.2" fill="#ffffff" r="3.2" stroke="#d64527" stroke-width="2"/>
+<circle data-page-node-id="qyNe1i4srmIXn93A5qWNAM" cx="557.0" cy="154.5" fill="#ffffff" r="3.2" stroke="#d64527" stroke-width="2"/>
+<circle data-page-node-id="WcJT3IsKf0ul7b2l5p9P4q" cx="622.0" cy="148.7" fill="#ffffff" r="3.2" stroke="#d64527" stroke-width="2"/>
+<circle data-page-node-id="SWkUXSGdG0NQN8FBkCo3qa" cx="687.0" cy="142.8" fill="#ffffff" r="3.2" stroke="#d64527" stroke-width="2"/>
+<circle data-page-node-id="toiiB8Dr60v3gHWL8gURSY" cx="752.0" cy="136.3" fill="#ffffff" r="3.2" stroke="#d64527" stroke-width="2"/>
+<text data-page-node-id="S0BpBorg8TyPHs1RyyszRr" fill="#d64527" font-size="11" font-weight="600" text-anchor="start" x="501.0" y="147.2"><!--pnid:iDYTikJwOAPvgZTXN0O7tm-->520.4</text>
+<text data-page-node-id="tnY80CnuskYfXJtRllzKgR" fill="#d64527" font-size="11" font-weight="600" text-anchor="middle" x="752.0" y="126.3"><!--pnid:vfSXqiGtYNAunAkiQVbbMo-->531.8</text>
+<text data-page-node-id="3Kq5bqCk1RADBpHadli40w" fill="#d64527" font-size="12" font-weight="700" x="764" y="140.3"><!--pnid:H1MKBEWNlwrCsPr0VT3zrF-->FCFF</text>
+<polyline data-page-node-id="9INHMEvC2wKMlV02d6gEP5" fill="none" points="492.0,172.0 557.0,206.6 622.0,234.2 687.0,260.6 752.0,285.9" stroke="#17896a" stroke-dasharray="6 4" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/>
+<circle data-page-node-id="YNGZ2OrEG6zeEj7RvaTLuP" cx="492.0" cy="172.0" fill="#ffffff" r="3.2" stroke="#17896a" stroke-width="2"/>
+<circle data-page-node-id="aRU8rhnZSfFMqHRWCxEK7k" cx="557.0" cy="206.6" fill="#ffffff" r="3.2" stroke="#17896a" stroke-width="2"/>
+<circle data-page-node-id="5syZf9TnKBoclhdUxknAJ7" cx="622.0" cy="234.2" fill="#ffffff" r="3.2" stroke="#17896a" stroke-width="2"/>
+<circle data-page-node-id="bg8CqGhusnZwfIBQUSWy91" cx="687.0" cy="260.6" fill="#ffffff" r="3.2" stroke="#17896a" stroke-width="2"/>
+<circle data-page-node-id="BsgwlfbjzdlycKc5BG4d9I" cx="752.0" cy="285.9" fill="#ffffff" r="3.2" stroke="#17896a" stroke-width="2"/>
+<text data-page-node-id="CaBw3hK69yhKyh56SvKAR5" fill="#17896a" font-size="11" font-weight="600" text-anchor="start" x="501.0" y="165.0"><!--pnid:ws9fVjFeQRHOixRwhNSoRU-->509.1</text>
+<text data-page-node-id="g3XAODXl6piLW0Wde4Xj56" fill="#17896a" font-size="11" font-weight="600" text-anchor="middle" x="752.0" y="275.9"><!--pnid:6SSFrtCGcTf9DLOJ6tJhOM-->436.6</text>
+<text data-page-node-id="UfNhSYiul2qOcM3kfq5MXU" fill="#17896a" font-size="12" font-weight="700" x="764" y="289.9"><!--pnid:d3SB9dRiKoJWMXJUYnWfKu-->PV</text>
+<text data-page-node-id="F91YzxInUnnG0PcNWDGEsA" fill="#6b7684" font-size="11.5" x="62" y="362"><!--pnid:X3nl1hzUMHZC0OqohRvHE2-->注：两张子图纵轴均为非零起点（左 400–950、右 420–560），用于放大趋势，不可按线段高度比较绝对量级。</text>
+<text data-page-node-id="hlcdhrEJNIwu9HwFYE2rn5" fill="#6b7684" font-size="11.5" x="62" y="382"><!--pnid:9cnGFV2LK6MFvtlGYzCiPR-->PV = FCFF × 折现因子；折现因子逐年变小，所以 FCFF 上升而 PV 下降。</text>
+</svg>
+<figcaption data-page-node-id="34sUeewIIiXQ1ukJAJT1wh" style="margin-top:6px; font-size:13px; color:#6b7684; text-align:center"><!--pnid:k0DBC7WKztSJesxAqXtLoJ-->图 1　长江电力 2027–2031 年 DCF 预测趋势（数据来自 3.4 节预测表，由 <code data-page-node-id="ZN9Jf22dPiN5u22HaMcvKg" data-pnid-children="jasAA71n7JPATF9HDdpwZm">cypc_dcf.py</code><!--pnid:QxeSIPHgX2XG9k2OsYnCVG--> 复算）</figcaption>
+</figure>
+<hr data-page-node-id="yGn4WV4QUV43NB1bFMi1N4">
+<blockquote data-page-node-id="D0d1dwVwdkeCnninM7yN2c"><p data-page-node-id="ELZcJ9TNw9miTBZP90QwvS"><strong data-page-node-id="CX34F6y3R0imwnjlEMhqTG"><!--pnid:aJlSCIq0JxrimNGzvVpdV8-->复算方式</strong><!--pnid:vfRMpJ9ppW9J6rqg4pLIgL-->：本手册全部数字由 <code data-page-node-id="Je24txqIALjBfRj81MIUeh" data-pnid-children="NXF3r9qAlIzFiL4ivlnCam">dcf/cypc_dcf.py</code><!--pnid:Oiw22Rt0YkgjbbSopoT1Fl--> 一次跑出，模型中间结果存于 <code data-page-node-id="5OcssnhfJdp9m3aFAaZll6" data-pnid-children="8R7EA7dS3a3lPl7p6N1ha0">dcf/cypc_model.json</code><!--pnid:ZtuWNgOyheAQY1MlS75atV-->。改任一假设后重跑即可得到新的估值。</p></blockquote>
+
+<footer data-page-node-id="Yf0NVWrS9fUgUZsDWds8m8" class="aris-footer"><!--pnid:7vCNkPLcHEbOv6ZJ6hYbQ3-->
+  Generated by <a data-page-node-id="VUEkVp3K4PRAZWfOtF8DIX" href="https://github.com/wanshuiyin/Auto-claude-code-research-in-sleep/blob/main/skills/render-html/SKILL.md"><!--pnid:3Z7efLFWrWwAKN3t2xgwwe-->ARIS <code data-page-node-id="ldMsfQHo0H5N1Zgm6CRm5A" data-pnid-children="7ay5Ete3heZ26CWXpcwMLf">/render-html</code></a><!--pnid:lyDJaI5t53bwWKh6fyQu4Y--> ·
+  source path <code data-page-node-id="EMcXqnaGWtcaCHUxVFvI9z" data-pnid-children="dNCajGzCNT94MKUGfxuyd9">DCF估值学习手册.md</code><!--pnid:lZgqinzZhfPfifhumb59YO--> ·
+  SHA256 <code data-page-node-id="fOyEloFPQnrwqfNi1LnL1O" data-pnid-children="NXUBg2ioX4WMyOeWFCeNwO">2c6904c2177f</code><!--pnid:wXBN7CrahxOUGVRSdcKczq--> ·
+  generated at 2026-12-13 14:19 UTC.
+  This is a generated view — edit the source Markdown, then re-render.
+</footer>
+</main>
+
+</div>
+
+<!--pnid:s3whECMFWWYwySBG2WxSir--><!-- P0 polish: paper popover host (populated by IIFE below) -->
+<div data-page-node-id="tmxGWkcLtLQuOMTzUuD7GM" aria-labelledby="cite-pop-title" hidden id="cite-pop" role="dialog">
+  <button data-page-node-id="nqppfj8BLd5DWxZIdDScDO" aria-label="Close" class="cp-close" type="button"><!--pnid:1GhUQvowj6YHqDTF0BkDJm-->×</button>
+  <div data-page-node-id="awJIaWWwujHBhuqeQNDwNM" class="cp-content"></div>
+</div>
+
+<!--pnid:Q2Db8gjVpI0X6yaMcBp6kG--><!-- P0 polish: figure lightbox (native <dialog>, graceful fallback) -->
+<dialog data-page-node-id="WgLnzrfgq05xpHMPH8tcM6" aria-label="Figure detail" class="lightbox" id="figure-lightbox">
+  <div data-page-node-id="UgZwMrxVyLwoFeSq9S4YA7" class="lb-inner">
+    <button data-page-node-id="ImLTwzHwbJTXJfMopiSaRb" aria-label="Close" class="lb-close" type="button"><!--pnid:UXgRNGG4YIFmjPzYKTyCbT-->×</button>
+    <img data-page-node-id="fjHxqVT0YdggvxIQoyNcpk" alt>
+    <figcaption data-page-node-id="D64z4uy9hUzPav8uE4Fq1d"></figcaption>
+  </div>
+</dialog>
+
+<!--pnid:Mqpq8UHaOXip8cAc2nMywH--><!-- P0 polish: paper registry sidecar, embedded by render_html.py (--papers) -->
+<script data-page-node-id="kpDosrVK9B1diTELtjlEwY" data-pnid-children="puWAAKKVaRozuh2yFaIpzy">window.PAPER_REGISTRY = {};</script>
+
+<!--pnid:x3TTKuUyhz7TdlkPuWGouS--><!-- P0 polish: interactive enhancements (TOC scrollspy, code-card auto-collapse,
+     paper popovers, figure lightbox, print-restore for <details>, blog-mode H2). -->
+<script data-page-node-id="E1TdifQ28BW5t4TKYwhrgp" data-pnid-children="pJRXm8seBm72lkC4YMIqpe">
+(function () {
+  "use strict";
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c];
+    });
+  }
+
+  // --- Feature 5: Print degradation fix ---------------------------------
+  // Force every <details> open during print, restore the pre-print state after.
+  var _stashOpen = [];
+  var _printing = false;
+  window.addEventListener("beforeprint", function () {
+    if (_printing) return;  // guard against multi-fire (Chrome print preview)
+    _printing = true;
+    _stashOpen = [];
+    document.querySelectorAll("details:not([open])").forEach(function (d) {
+      _stashOpen.push(d);
+      d.open = true;
+    });
+  });
+  window.addEventListener("afterprint", function () {
+    _stashOpen.forEach(function (d) { if (d.isConnected) d.open = false; });
+    _stashOpen = [];
+    _printing = false;
+  });
+
+  // --- Feature 3: TOC scrollspy -----------------------------------------
+  var tocLinks = [].slice.call(document.querySelectorAll("nav.toc a"));
+  var headings = tocLinks.map(function (a) {
+    var id = a.getAttribute("href").replace(/^#/, "");
+    return document.getElementById(id);
+  }).filter(Boolean);
+  if (headings.length && typeof IntersectionObserver !== "undefined") {
+    var linkById = new Map();
+    headings.forEach(function (h, i) { linkById.set(h.id, tocLinks[i]); });
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (!en.isIntersecting) return;
+        tocLinks.forEach(function (l) { l.classList.remove("active"); });
+        var lk = linkById.get(en.target.id);
+        if (lk) lk.classList.add("active");
+      });
+    }, { rootMargin: "-15% 0px -75% 0px" });
+    headings.forEach(function (h) { io.observe(h); });
+  }
+
+  // --- Feature 1: Long-code auto-collapse -------------------------------
+  var COLLAPSE_THRESHOLD = 30;
+
+  function wrapCodeCard(pre, openByDefault) {
+    if (!pre || pre.closest("details.code-card")) return;
+    var code = pre.querySelector("code");
+    if (!code) return;
+    var lines = code.textContent.replace(/\n+$/, "").split("\n").length;
+    var det = document.createElement("details");
+    det.className = "code-card";
+    det.open = openByDefault;
+    var sum = document.createElement("summary");
+    function updateSummary() {
+      sum.textContent = (det.open ? "▾ Collapse code · " : "▸ Expand code · ") + lines + " lines";
+    }
+    updateSummary();
+    det.addEventListener("toggle", updateSummary);
+    pre.parentNode.insertBefore(det, pre);
+    det.appendChild(sum);
+    det.appendChild(pre);
+  }
+
+  // Honor explicit per-block flags first.
+  document.querySelectorAll("pre[data-collapse]").forEach(function (pre) {
+    var flag = pre.getAttribute("data-collapse");
+    if (flag === "collapsed") wrapCodeCard(pre, false);
+    // "open" → leave fully expanded, do not wrap.
+  });
+  // Then auto-wrap long unflagged blocks.
+  document.querySelectorAll("pre > code").forEach(function (code) {
+    var pre = code.closest("pre");
+    if (!pre || pre.closest("details") || pre.hasAttribute("data-collapse")) return;
+    var lines = code.textContent.replace(/\n+$/, "").split("\n").length;
+    if (lines >= COLLAPSE_THRESHOLD) wrapCodeCard(pre, false);
+  });
+
+  // --- Feature 10: Figure lightbox --------------------------------------
+  var lightbox = document.getElementById("figure-lightbox");
+  if (lightbox) {
+    var lbImg = lightbox.querySelector("img");
+    var lbCap = lightbox.querySelector("figcaption");
+    var lbClose = lightbox.querySelector(".lb-close");
+    function openLightbox(srcImg) {
+      lbImg.src = srcImg.src;
+      lbImg.alt = srcImg.alt || "";
+      var cap = srcImg.closest("figure") ? srcImg.closest("figure").querySelector("figcaption") : null;
+      lbCap.textContent = cap ? cap.textContent : "";
+      lbCap.hidden = !cap;
+      if (typeof lightbox.showModal === "function") lightbox.showModal();
+      else lightbox.hidden = false;
+    }
+    function closeLightbox() {
+      if (typeof lightbox.close === "function") lightbox.close();
+      else lightbox.hidden = true;
+    }
+    document.querySelectorAll("main figure img, main > p > img").forEach(function (img) {
+      if (img.closest("dialog")) return;
+      img.style.cursor = "zoom-in";
+      img.addEventListener("click", function () { openLightbox(img); });
+    });
+    if (lbClose) lbClose.addEventListener("click", closeLightbox);
+    lightbox.addEventListener("click", function (e) {
+      // Backdrop click closes; clicks inside .lb-inner do not bubble here.
+      if (e.target === lightbox) closeLightbox();
+    });
+  }
+
+  // --- Feature 2: Paper popover -----------------------------------------
+  var PAPERS = window.PAPER_REGISTRY || {};
+  var pop = document.getElementById("cite-pop");
+  var popContent = pop ? pop.querySelector(".cp-content") : null;
+  var popClose = pop ? pop.querySelector(".cp-close") : null;
+  var popTrigger = null;
+
+  function showPopover(el) {
+    var key = el.dataset.ref;
+    var info = PAPERS[key];
+    if (!info || !pop || !popContent) return;
+    popContent.innerHTML =
+      '<div class="cp-title" id="cite-pop-title">' + escapeHtml(info.title || key) + '</div>' +
+      (info.authors
+        ? '<div class="cp-meta">' + escapeHtml(info.authors) +
+            (info.date ? ' · ' + escapeHtml(info.date) : '') +
+            (info.inst ? ' · ' + escapeHtml(info.inst) : '') + '</div>'
+        : '') +
+      (info.key ? '<div class="cp-key">' + escapeHtml(info.key) + '</div>' : '') +
+      (info.arxiv
+        ? '<a class="cp-link" href="https://arxiv.org/abs/' + encodeURIComponent(info.arxiv) +
+          '" target="_blank" rel="noopener">arXiv ' + escapeHtml(info.arxiv) + ' ↗</a>'
+        : '');
+    var r = el.getBoundingClientRect();
+    pop.hidden = false;  // unhide first so offsetHeight is measurable
+    var margin = 16;
+    var popWidth = Math.min(360, Math.max(0, window.innerWidth - margin * 2));
+    var popHeight = Math.min(pop.offsetHeight || 200, Math.max(0, window.innerHeight - margin * 2));
+    pop.style.left = Math.max(margin, Math.min(r.left, window.innerWidth - popWidth - margin)) + "px";
+    pop.style.top = Math.max(margin, Math.min(r.bottom + 8, window.innerHeight - popHeight - margin)) + "px";
+    popTrigger = el;
+    if (popClose) popClose.focus();
+  }
+  function hidePopover() {
+    if (pop) pop.hidden = true;
+    if (popTrigger) popTrigger.focus();
+    popTrigger = null;
+  }
+  document.querySelectorAll("[data-ref]").forEach(function (el) {
+    el.setAttribute("tabindex", "0");
+    el.setAttribute("role", "button");
+    el.addEventListener("click", function (e) { e.stopPropagation(); showPopover(el); });
+    el.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showPopover(el); }
+    });
+  });
+  if (popClose) popClose.addEventListener("click", hidePopover);
+  document.addEventListener("click", function (e) {
+    if (pop && !pop.hidden && !pop.contains(e.target) && !e.target.matches("[data-ref]")) hidePopover();
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && pop && !pop.hidden) hidePopover();
+  });
+
+  // --- Feature 7: Blog-mode active-H2 highlight (opt-in) ----------------
+  if (document.body.classList.contains("aris-blog")) {
+    var h2s = [].slice.call(document.querySelectorAll("main h2"));
+    if (h2s.length && typeof IntersectionObserver !== "undefined") {
+      var io2 = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+          if (en.isIntersecting) {
+            h2s.forEach(function (h) { h.classList.remove("aris-active-h2"); });
+            en.target.classList.add("aris-active-h2");
+          }
+        });
+      }, { rootMargin: "-15% 0px -75% 0px" });
+      h2s.forEach(function (h) { io2.observe(h); });
+    }
+  }
+})();
+</script>
+</body>
+</html>
