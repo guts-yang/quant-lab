@@ -23,6 +23,7 @@ VALUATION_FILES = (
     "report.md",
     "scenarios.parquet",
     "sensitivity.parquet",
+    "sensitivity_ops.parquet",
     "assumptions.json",
     "forecast.parquet",
     "history.parquet",

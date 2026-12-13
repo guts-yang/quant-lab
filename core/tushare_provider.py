@@ -53,19 +53,19 @@ logger = logging.getLogger(__name__)
 _BALANCE_FIELDS = (
     "ts_code,ann_date,f_ann_date,end_date,report_type,comp_type,"
     "goodwill,total_hldr_eqy_exc_min_int,total_assets,total_liab,"
-    "money_cap,trad_asset,minority_int,st_borr,lt_borr,bond_payable,non_cur_liab_due_1y,lease_liab,"
+    "money_cap,trad_asset,minority_int,st_borr,lt_borr,bond_payable,non_cur_liab_due_1y,"
     "accounts_receiv,notes_receiv,inventories,prepayment,oth_receiv,"
-    "accounts_pay,notes_pay,contract_liab,adv_receipts,payroll_payable,taxes_payable,oth_payable,"
-    "fix_assets,cip,intan_assets,r_and_d,use_right_assets,"
+    "accounts_pay,notes_payable,contract_liab,adv_receipts,payroll_payable,taxes_payable,oth_payable,"
+    "fix_assets,cip,intan_assets,r_and_d,"
     "oth_eqt_tools_p_shr,estimated_liab,lt_eqt_invest,hfs_assets"
 )
 _INDICATOR_FIELDS = "ts_code,ann_date,end_date,profit_dedt"
 _INCOME_FIELDS = (
     "ts_code,ann_date,f_ann_date,end_date,report_type,comp_type,"
-    "total_revenue,oper_cost,sell_exp,admin_exp,rd_exp,biz_tax_surchg,oth_income,"
+    "total_revenue,oper_cost,sell_exp,admin_exp,rd_exp,biz_tax_surchg,oth_b_income,"
     "n_income,n_income_attr_p,minority_gain,basic_eps,diluted_eps,"
     "operate_profit,fin_exp,int_exp,income_tax,total_profit,"
-    "assets_disp_income,asset_impair_loss,credit_impa_loss,non_oper_income,non_oper_exp"
+    "nca_disploss,assets_impair_loss,non_oper_income,non_oper_exp"
 )
 _CASHFLOW_FIELDS = (
     "ts_code,ann_date,f_ann_date,end_date,report_type,comp_type,"
