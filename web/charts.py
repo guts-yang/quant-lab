@@ -626,6 +626,8 @@ def calculation_process(
 
     name = _company_name(payload, fundamentals)
     code = _fallback_text(payload.get("ts_code"))
+    if payload.get("model_version") == "institutional_fcff_wacc_v2":
+        return _institutional_process(name, code, payload, fundamentals)
     if template in {"fcff", "rim"}:
         return _clean_surplus_process(name, code, payload, fundamentals, template)
     pending = _pending_fallbacks(payload)
@@ -648,6 +650,47 @@ def calculation_process(
         _calc_aside(fundamentals, implied, _published_scenario(payload, scenarios, "bear"), _published_scenario(payload, scenarios, "bull")),
     ]
     return "\n\n".join(section for section in sections if section)
+
+
+def _institutional_process(name: str, code: str, payload: dict, fundamentals: dict) -> str:
+    """机构级 FCFF-WACC 快照摘要展示（保留对旧快照的完全兼容）。"""
+    who = security_label(name or None, code) if code else (name or "这家公司")
+    wacc = _mapping(payload.get("wacc"))
+    term = _mapping(payload.get("terminal_methods"))
+    bridge = _mapping(payload.get("equity_bridge"))
+    rd = _mapping(payload.get("reverse_dcf"))
+    checks = payload.get("quality_checks") or []
+    gaps = payload.get("data_gaps") or []
+    passed = sum(1 for item in checks if isinstance(item, dict) and item.get("passed"))
+
+    parts = [
+        (
+            f"{who}采用**机构级 FCFF ↔ WACC** 估值模型（年中折现，三表自动配平）。"
+            f"WACC = {_fmt_pct(wacc.get('wacc'))}（Re = {_fmt_pct(wacc.get('cost_of_equity'))}，"
+            f"税后 Rd = {_fmt_pct(wacc.get('aftertax_cost_of_debt'))}，"
+            f"市值权重 We = {_fmt_pct(wacc.get('weight_equity'))} / Wd = {_fmt_pct(wacc.get('weight_debt'))}，"
+            f"Hamada 再杠杆 β_L = {_fmt_num(wacc.get('beta_l'))}）。"
+        ),
+        (
+            f"终值三法：方法 A 永续增长 TV = {_fmt_yi(term.get('tv_a_gordon'))}；"
+            f"方法 B 退出倍数 TV = {_fmt_yi(term.get('tv_b_multiple'))}；"
+            f"**方法 C 隐含再投资率（主口径）** TV = {_fmt_yi(term.get('tv_c_reinvestment'))}"
+            f"（稳态 ROIC = {_fmt_pct(term.get('steady_roic'))}，再投资率 RR = {_fmt_pct(term.get('rr_c'))}，"
+            f"PV(TV)/EV = {_fmt_pct(term.get('pv_tv_share'))}）。"
+        ),
+        (
+            f"EV → 股权价值桥：EV = {_fmt_yi(bridge.get('enterprise_value'))}，"
+            f"扣减有息负债（含租赁）{_fmt_yi(bridge.get('interest_debt'))}、"
+            f"少数股东权益 {_fmt_yi(bridge.get('minority_interest'))}、"
+            f"优先股/预计负债，加回现金及非经营性资产后得普通股股权价值 {_fmt_yi(bridge.get('equity_value'))}，"
+            f"基准每股价值 **{_fmt_yuan(bridge.get('per_share'))}**。"
+        ),
+    ]
+    if rd.get("conclusion"):
+        parts.append(f"**反向 DCF**：{rd['conclusion']}")
+    if checks:
+        parts.append(f"交付前 26 项质量检查：通过 **{passed}/{len(checks)}**；显式记录报表附注数据缺口 **{len(gaps)}** 项。")
+    return "\n\n".join(parts)
 
 
 def _clean_surplus_process(name: str, code: str, payload: dict, fundamentals: dict, template: str) -> str:

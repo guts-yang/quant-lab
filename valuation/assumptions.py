@@ -21,8 +21,18 @@ from valuation.fallbacks import (
     load_approvals,
     resolve_input,
 )
-from valuation.discount import RATE_CAP, RATE_FLOOR
-from valuation.model import FADE_DECAY, GROWTH_CAP, DcfInputs, OperatingInputs, RimInputs, cap_growth, fade_path
+from valuation.discount import RATE_CAP, RATE_FLOOR, WaccBreakdown
+from valuation.model import (
+    FADE_DECAY,
+    GROWTH_CAP,
+    DcfInputs,
+    InstitutionalDcfInputs,
+    OperatingInputs,
+    RimInputs,
+    cap_growth,
+    fade_path,
+    stub_fraction_from_asof,
+)
 
 TEMPLATES = ("fcff", "rim", "fcfe", "net_income")
 OPERATING_CASH_RATIO = 0.02
@@ -34,10 +44,66 @@ SCENARIO_MIN_SAMPLES = 3
 
 
 @dataclass(frozen=True)
+class DataGap:
+    """报表附注或 Tushare 缺失项的显式记录，禁止编造估算。"""
+
+    item: str
+    note_ref: str
+    impact: str
+
+    @property
+    def label(self) -> str:
+        return f"数据缺口：需查{self.note_ref}"
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "item": self.item,
+            "note_ref": self.note_ref,
+            "impact": self.impact,
+            "label": self.label,
+        }
+
+
+@dataclass(frozen=True)
+class NormalizationDetail:
+    """基准期 EBIT 与有效税率的正常化调整明细。"""
+
+    reported_ebit: float | None
+    one_off_gains: float
+    one_off_losses: float
+    cyclical_adjustment: float
+    cyclical_adjusted: bool
+    normalized_ebit: float | None
+    normalized_ebit_margin: float | None
+    effective_tax_rate_3_5y: float | None
+    notes: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "reported_ebit": self.reported_ebit,
+            "one_off_gains": self.one_off_gains,
+            "one_off_losses": self.one_off_losses,
+            "cyclical_adjustment": self.cyclical_adjustment,
+            "cyclical_adjusted": self.cyclical_adjusted,
+            "normalized_ebit": self.normalized_ebit,
+            "normalized_ebit_margin": self.normalized_ebit_margin,
+            "effective_tax_rate_3_5y": self.effective_tax_rate_3_5y,
+            "notes": list(self.notes),
+        }
+
+
+@dataclass(frozen=True)
 class ValuationConfig:
     forecast_years: int = 7
     risk_free: float = 0.018  # 10 年期国债收益率，可 CLI 覆盖
+    risk_free_date: str = "2026-12-13"  # 国债收益率取值日期（CLI 可覆盖）
     equity_risk_premium: float = 0.055  # 中国股权风险溢价，Damodaran 口径
+    erp_source: str = "Damodaran Country Risk Premium (China)"
+    erp_date: str = "2026-01"
+    marginal_tax_rate: float = 0.25  # 边际法定税率（CAS 25%，用于 WACC 税盾与 Hamada Beta）
+    inflation_rate: float = 0.02  # 长期通胀率（用于维持性 CapEx ≈ D&A × (1 + 通胀率)）
+    nominal_gdp_growth: float = 0.045  # 长期名义 GDP 增速上界（4%–5%）
+    default_credit_spread: float = 0.015  # 仅在有息负债 > 0 且缺利息费用时作为显式假设兜底
     terminal_growth: float = 0.025  # 第 N 年收入增速的收敛目标
     perpetuity_growth: float = 0.025  # Gordon 终值的永续增速
     bear_discount_spread: float = 0.015  # 情景设计，不是财报估计
@@ -49,6 +115,10 @@ class ValuationConfig:
     operating_cash_ratio: float = OPERATING_CASH_RATIO
     growth_cap: float = GROWTH_CAP
     fade_decay: float = FADE_DECAY
+    mid_year_convention: bool = True  # 年中折现（推荐）
+    decay_mode: str = "geometric"  # "geometric"（几何插值）或 "linear"（线性衰减）
+    accounting_standard: str = "CAS"  # 报告会计准则（A 股默认 CAS）
+    currency: str = "CNY"
 
 
 @dataclass(frozen=True)
@@ -90,6 +160,61 @@ class CompanyFundamentals:
     revenue_growth_p25: float | None = None
     revenue_growth_p75: float | None = None
     roe_latest: float | None = None
+    # --- 机构级 DCF 新增字段（均有默认值以保持向后兼容） ---
+    latest_period_end: str | None = None
+    oper_cost_ttm: float | None = None
+    gross_margin_ttm: float | None = None
+    gross_margin_5y: float | None = None
+    sell_exp_ratio: float | None = None
+    admin_exp_ratio: float | None = None
+    rd_exp_ratio: float | None = None
+    tax_surchg_ratio: float | None = None
+    oth_income_ratio: float | None = None
+    ebit_ttm: float | None = None
+    ebit_margin_ttm: float | None = None
+    ebit_margin_5y_mean: float | None = None
+    ebit_margin_5y_min: float | None = None
+    ebit_margin_5y_max: float | None = None
+    effective_tax_rate_3_5y: float | None = None
+    normalization: NormalizationDetail | None = None
+    da_ttm: float | None = None
+    da_to_revenue_5y: float | None = None
+    fix_assets_latest: float | None = None
+    cip_latest: float | None = None
+    intan_assets_latest: float | None = None
+    use_right_assets_latest: float | None = None
+    composite_depr_rate: float | None = None
+    intang_amort_ttm: float | None = None
+    capex_ttm: float | None = None
+    capex_to_revenue_5y: float | None = None
+    dso_latest: float | None = None
+    dso_5y_min: float | None = None
+    dso_5y_median: float | None = None
+    dso_5y_max: float | None = None
+    dio_latest: float | None = None
+    dio_5y_min: float | None = None
+    dio_5y_median: float | None = None
+    dio_5y_max: float | None = None
+    dpo_latest: float | None = None
+    dpo_5y_min: float | None = None
+    dpo_5y_median: float | None = None
+    dpo_5y_max: float | None = None
+    other_op_ca_ratio: float | None = None
+    other_op_cl_ratio: float | None = None
+    nwc_latest: float | None = None
+    cash_latest: float | None = None
+    trad_asset_latest: float | None = None
+    lease_liab_latest: float | None = None
+    preferred_perpetual: float | None = None
+    estimated_liab: float | None = None
+    lt_eqt_invest: float | None = None
+    hfs_assets: float | None = None
+    int_exp_ttm: float | None = None
+    actual_borrowing_rate: float | None = None
+    d_to_e_5y_median: float | None = None
+    diluted_shares: float | None = None
+    diluted_shares_source: str | None = None
+    data_gaps: tuple[DataGap, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -108,6 +233,11 @@ class IndustryStats:
     pe_median: float | None
     pe_p25: float | None
     pe_p75: float | None
+    ebit_margin_median: float | None = None
+    ev_ebitda_median: float | None = None
+    ev_ebit_median: float | None = None
+    d_to_e_median: float | None = None
+    beta_u_median: float | None = None
 
 
 class EstimatesProvider:
@@ -166,6 +296,44 @@ class DerivedInputs:
     book_equity: float | None = None
     roe_start: float | None = None
     roe_terminal: float | None = None
+    # --- 机构级 FCFF-WACC 扩展字段 ---
+    ebit_margin_start: float | None = None
+    ebit_margin_terminal: float | None = None
+    effective_tax_rate: float | None = None
+    gross_margin_start: float | None = None
+    gross_margin_terminal: float | None = None
+    sell_exp_ratio: float = 0.0
+    admin_exp_ratio: float = 0.0
+    rd_exp_ratio: float = 0.0
+    tax_surchg_ratio: float = 0.0
+    oth_income_ratio: float = 0.0
+    fix_assets_base: float | None = None
+    composite_depr_rate: float | None = None
+    intang_amort_base: float = 0.0
+    da_to_revenue_ratio: float = 0.04
+    inflation_rate: float = 0.02
+    dso: float | None = None
+    dio: float | None = None
+    dpo: float | None = None
+    other_op_ca_ratio: float = 0.0
+    other_op_cl_ratio: float = 0.0
+    nwc_base: float = 0.0
+    steady_roic: float | None = None
+    peer_ev_ebitda: float | None = None
+    peer_ev_ebit: float | None = None
+    nominal_gdp_growth: float = 0.045
+    mid_year_convention: bool = True
+    stub_fraction: float = 1.0
+    decay_mode: str = "geometric"
+    cash: float = 0.0
+    trad_asset: float = 0.0
+    preferred_perpetual: float = 0.0
+    estimated_liab: float = 0.0
+    non_operating_assets: float = 0.0
+    diluted_shares: float | None = None
+    ocf_base: float | None = None
+    capex_base: float | None = None
+    wacc_breakdown: WaccBreakdown | None = None
 
     @property
     def pending(self) -> tuple[FallbackItem, ...]:
@@ -229,6 +397,65 @@ class DerivedInputs:
             interest_debt=float(self.interest_debt),
             minority_interest=float(self.minority_interest),
             shares=float(self.shares),
+        )
+
+    def to_institutional(self) -> InstitutionalDcfInputs | None:
+        """构造机构级 FCFF-WACC 引擎输入；若缺少 EBIT 率或有效税率则返回 None。"""
+        if self.template != "fcff" or not self.complete:
+            return None
+        if (
+            self.ebit_margin_start is None
+            or self.ebit_margin_terminal is None
+            or self.effective_tax_rate is None
+        ):
+            return None
+        shares = float(self.diluted_shares) if self.diluted_shares and self.diluted_shares > 0 else float(self.shares)
+        return InstitutionalDcfInputs(
+            revenue_base=float(self.revenue_base),
+            growth_start=float(self.growth_start),
+            perpetuity_growth=float(self.perpetuity_growth),
+            forecast_years=int(self.forecast_years),
+            wacc=float(self.discount_rate),
+            effective_tax_rate=float(self.effective_tax_rate),
+            ebit_margin_start=float(self.ebit_margin_start),
+            ebit_margin_terminal=float(self.ebit_margin_terminal),
+            gross_margin_start=self.gross_margin_start,
+            gross_margin_terminal=self.gross_margin_terminal,
+            sell_exp_ratio=float(self.sell_exp_ratio),
+            admin_exp_ratio=float(self.admin_exp_ratio),
+            rd_exp_ratio=float(self.rd_exp_ratio),
+            tax_surchg_ratio=float(self.tax_surchg_ratio),
+            oth_income_ratio=float(self.oth_income_ratio),
+            fix_assets_base=self.fix_assets_base,
+            composite_depr_rate=self.composite_depr_rate,
+            intang_amort_base=float(self.intang_amort_base),
+            da_to_revenue_ratio=float(self.da_to_revenue_ratio),
+            inflation_rate=float(self.inflation_rate),
+            sales_to_capital=float(self.sales_to_capital),
+            dso=self.dso,
+            dio=self.dio,
+            dpo=self.dpo,
+            other_op_ca_ratio=float(self.other_op_ca_ratio),
+            other_op_cl_ratio=float(self.other_op_cl_ratio),
+            nwc_base=float(self.nwc_base),
+            steady_roic=self.steady_roic,
+            peer_ev_ebitda=self.peer_ev_ebitda,
+            peer_ev_ebit=self.peer_ev_ebit,
+            nominal_gdp_growth=float(self.nominal_gdp_growth),
+            mid_year_convention=bool(self.mid_year_convention),
+            stub_fraction=float(self.stub_fraction),
+            decay_mode=str(self.decay_mode),
+            interest_debt=float(self.interest_debt),
+            cash=float(self.cash),
+            trad_asset=float(self.trad_asset),
+            minority_interest=float(self.minority_interest),
+            preferred_perpetual=float(self.preferred_perpetual),
+            estimated_liab=float(self.estimated_liab),
+            non_operating_assets=float(self.non_operating_assets),
+            diluted_shares=shares,
+            ocf_base=self.ocf_base,
+            capex_base=self.capex_base,
+            book_equity_base=self.book_equity,
         )
 
     def to_rim(self) -> RimInputs | None:
@@ -334,6 +561,9 @@ def derive_base_inputs(
     config: ValuationConfig,
     estimates: dict[str, float] | None = None,
     approvals_path: str | Path | None = None,
+    *,
+    wacc_breakdown: WaccBreakdown | None = None,
+    asof: pd.Timestamp | None = None,
 ) -> DerivedInputs:
     """基准情景。estimates 不进入主估值。approvals_path 缺省读仓库里的审核文件。"""
     del estimates  # 分析师预期不是该公司财报，不混进主路径
@@ -341,8 +571,9 @@ def derive_base_inputs(
     template = select_template(fundamentals)
     code = fundamentals.ts_code
     items: list[FallbackItem] = []
-    rate = clamp_discount(discount_rate)
-    perpetuity = _capped_growth(config.perpetuity_growth, rate)
+    # 机构级 FCFF 路径若传入 WACC 推导，直接使用未强行夹取的 WACC；否则沿用原夹取逻辑保持向后兼容
+    rate = float(wacc_breakdown.wacc) if (template == "fcff" and wacc_breakdown is not None) else clamp_discount(discount_rate)
+    perpetuity = _capped_growth(min(config.perpetuity_growth, config.nominal_gdp_growth), rate)
 
     shares, shares_item = resolve_input(
         "shares",
@@ -436,6 +667,43 @@ def derive_base_inputs(
             FallbackItem(field="margin_terminal", reason="折现率或销售资本比不足，终值经营利润率无法计算。", proposed=None),
         )
 
+    # --- 机构级 FCFF-WACC 扩展假设 ---
+    eff_tax = fundamentals.effective_tax_rate_3_5y
+    norm = fundamentals.normalization
+    ebit_m_start = (
+        norm.normalized_ebit_margin
+        if (norm is not None and norm.normalized_ebit_margin is not None)
+        else fundamentals.ebit_margin_ttm
+    )
+    if ebit_m_start is None and margin_start is not None and eff_tax is not None and eff_tax < 1.0:
+        ebit_m_start = margin_start / (1.0 - eff_tax)
+
+    ebit_m_terminal = _institutional_terminal_ebit_margin(
+        ebit_m_start,
+        fundamentals.ebit_margin_5y_mean,
+        fundamentals.ebit_margin_5y_min,
+        fundamentals.ebit_margin_5y_max,
+        industry.ebit_margin_median if industry is not None else None,
+    )
+
+    steady_roic = None
+    if ebit_m_terminal is not None and eff_tax is not None and sales is not None and sales > 0:
+        steady_roic = ebit_m_terminal * (1.0 - eff_tax) * sales
+
+    cash_val = float(fundamentals.cash_latest) if fundamentals.cash_latest is not None else float(excess or 0.0)
+    trad_val = float(fundamentals.trad_asset_latest or 0.0)
+    non_op_val = float(fundamentals.lt_eqt_invest or 0.0) + float(fundamentals.hfs_assets or 0.0)
+    stub = stub_fraction_from_asof(asof) if asof is not None else 1.0
+    da_ratio = (
+        float(fundamentals.da_to_revenue_5y)
+        if fundamentals.da_to_revenue_5y is not None and fundamentals.da_to_revenue_5y >= 0
+        else (
+            float(fundamentals.da_ttm / revenue)
+            if fundamentals.da_ttm is not None and revenue is not None and revenue > 0
+            else 0.04
+        )
+    )
+
     return DerivedInputs(
         revenue_base=revenue,
         growth_start=growth,
@@ -460,7 +728,64 @@ def derive_base_inputs(
         interest_debt=debt,
         minority_interest=minority,
         book_equity=fundamentals.book_equity,
+        ebit_margin_start=ebit_m_start,
+        ebit_margin_terminal=ebit_m_terminal,
+        effective_tax_rate=eff_tax,
+        gross_margin_start=fundamentals.gross_margin_ttm if fundamentals.gross_margin_ttm is not None else fundamentals.gross_margin_5y,
+        gross_margin_terminal=fundamentals.gross_margin_5y if fundamentals.gross_margin_5y is not None else fundamentals.gross_margin_ttm,
+        sell_exp_ratio=float(fundamentals.sell_exp_ratio or 0.0),
+        admin_exp_ratio=float(fundamentals.admin_exp_ratio or 0.0),
+        rd_exp_ratio=float(fundamentals.rd_exp_ratio or 0.0),
+        tax_surchg_ratio=float(fundamentals.tax_surchg_ratio or 0.0),
+        oth_income_ratio=float(fundamentals.oth_income_ratio or 0.0),
+        fix_assets_base=fundamentals.fix_assets_latest,
+        composite_depr_rate=fundamentals.composite_depr_rate,
+        intang_amort_base=float(fundamentals.intang_amort_ttm or 0.0),
+        da_to_revenue_ratio=da_ratio,
+        inflation_rate=config.inflation_rate,
+        dso=fundamentals.dso_5y_median,
+        dio=fundamentals.dio_5y_median,
+        dpo=fundamentals.dpo_5y_median,
+        other_op_ca_ratio=float(fundamentals.other_op_ca_ratio or 0.0),
+        other_op_cl_ratio=float(fundamentals.other_op_cl_ratio or 0.0),
+        nwc_base=float(fundamentals.nwc_latest or 0.0),
+        steady_roic=steady_roic,
+        peer_ev_ebitda=industry.ev_ebitda_median if industry is not None else None,
+        peer_ev_ebit=industry.ev_ebit_median if industry is not None else None,
+        nominal_gdp_growth=config.nominal_gdp_growth,
+        mid_year_convention=config.mid_year_convention,
+        stub_fraction=stub,
+        decay_mode=config.decay_mode,
+        cash=cash_val,
+        trad_asset=trad_val,
+        preferred_perpetual=float(fundamentals.preferred_perpetual or 0.0),
+        estimated_liab=float(fundamentals.estimated_liab or 0.0),
+        non_operating_assets=non_op_val,
+        diluted_shares=fundamentals.diluted_shares if fundamentals.diluted_shares is not None else shares,
+        ocf_base=fundamentals.ocf_ttm,
+        capex_base=fundamentals.capex_ttm,
+        wacc_breakdown=wacc_breakdown,
     )
+
+
+def _institutional_terminal_ebit_margin(
+    ebit_m_start: float | None,
+    hist_mean: float | None,
+    hist_min: float | None,
+    hist_max: float | None,
+    peer_median: float | None,
+) -> float | None:
+    """终值 EBIT 率校验：优先落在「历史 5 年区间」与「同业中位数」的交集内。"""
+    if ebit_m_start is None:
+        return None
+    anchor = hist_mean if hist_mean is not None else ebit_m_start
+    if peer_median is not None:
+        candidate = 0.5 * anchor + 0.5 * peer_median
+    else:
+        candidate = anchor
+    if hist_min is not None and hist_max is not None:
+        candidate = min(hist_max, max(hist_min, candidate))
+    return float(candidate)
 
 
 def derive_scenarios(
@@ -469,7 +794,17 @@ def derive_scenarios(
     config: ValuationConfig,
     industry: IndustryStats | None = None,
 ) -> dict[str, DerivedInputs]:
-    """熊/牛用收入增速的第 25、75 分位，再夹到 30%。折现率点差加减后重新夹取。"""
+    """内部一致三情景：Bear 同步下调增速与 EBIT 率（经营去杠杆）并上调 WACC；Bull 同步改善。"""
+    bear_discount = (
+        base.discount_rate + config.bear_discount_spread
+        if base.wacc_breakdown is not None
+        else clamp_discount(base.discount_rate + config.bear_discount_spread)
+    )
+    bull_discount = (
+        max(0.04, base.discount_rate + config.bull_discount_spread)
+        if base.wacc_breakdown is not None
+        else clamp_discount(base.discount_rate + config.bull_discount_spread)
+    )
     bear = _scenario(
         base,
         fundamentals,
@@ -478,9 +813,10 @@ def derive_scenarios(
         growth=cap_growth(_scenario_growth(fundamentals, "p25"), config.growth_cap),
         growth_samples=fundamentals.revenue_growth_samples,
         growth_field="bear_growth_start",
-        discount=clamp_discount(base.discount_rate + config.bear_discount_spread),
+        discount=bear_discount,
         perpetuity_target=max(0.0, config.perpetuity_growth + config.bear_perpetuity_spread),
         exit_quantile="p25",
+        margin_shift=-0.02,
     )
     bull = _scenario(
         base,
@@ -490,9 +826,10 @@ def derive_scenarios(
         growth=cap_growth(_scenario_growth(fundamentals, "p75"), config.growth_cap),
         growth_samples=fundamentals.revenue_growth_samples,
         growth_field="bull_growth_start",
-        discount=clamp_discount(base.discount_rate + config.bull_discount_spread),
-        perpetuity_target=config.perpetuity_growth + config.bull_perpetuity_spread,
+        discount=bull_discount,
+        perpetuity_target=min(config.nominal_gdp_growth, config.perpetuity_growth + config.bull_perpetuity_spread),
         exit_quantile="p75",
+        margin_shift=0.015,
     )
     return {"bear": bear, "base": base, "bull": bull}
 
@@ -572,8 +909,8 @@ def _scenario(
     discount: float,
     perpetuity_target: float,
     exit_quantile: str,
+    margin_shift: float = 0.0,
 ) -> DerivedInputs:
-    del fundamentals
     fallbacks = [item for item in base.fallbacks if item.field != "growth_start"]
     growth_start = growth if growth_samples >= SCENARIO_MIN_SAMPLES and growth is not None else None
     if growth_start is None:
@@ -589,11 +926,27 @@ def _scenario(
         )
     perpetuity = min(perpetuity_target, discount - 0.01)
     margin_terminal = competitive_margin(discount, base.sales_to_capital) if base.template == "fcff" else base.margin_terminal
+
+    ebit_start = base.ebit_margin_start
+    ebit_term = base.ebit_margin_terminal
+    steady_roic = base.steady_roic
+    if base.template == "fcff" and ebit_start is not None and ebit_term is not None:
+        # 内部一致性纪律：Bear 增速下行时 EBIT 率同步压缩（固定成本摊薄消失）；Bull 适度改善
+        ebit_start = max(0.01, ebit_start + margin_shift * 0.5)
+        ebit_term = max(0.01, ebit_term + margin_shift)
+        if margin_shift > 0 and fundamentals.ebit_margin_5y_max is not None:
+            ebit_term = min(ebit_term, max(base.ebit_margin_terminal, fundamentals.ebit_margin_5y_max))
+        if base.effective_tax_rate is not None and base.sales_to_capital is not None and base.sales_to_capital > 0:
+            steady_roic = ebit_term * (1.0 - base.effective_tax_rate) * base.sales_to_capital
+
     return replace(
         base,
         growth_start=growth_start,
         growth_terminal=perpetuity,
         margin_terminal=margin_terminal,
+        ebit_margin_start=ebit_start,
+        ebit_margin_terminal=ebit_term,
+        steady_roic=steady_roic,
         discount_rate=discount,
         perpetuity_growth=perpetuity,
         exit_multiple=_exit_multiple(industry, base.exit_basis, quantile=exit_quantile),

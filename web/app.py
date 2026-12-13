@@ -419,8 +419,11 @@ def _render_valuations() -> None:
         st.subheader("三情景")
         st.dataframe(run.scenarios, width="stretch", hide_index=True)
     if not run.sensitivity.empty:
-        st.subheader("敏感性表")
+        st.subheader("敏感性表（WACC × 永续增速 g / 折现率 × 增速）")
         st.dataframe(run.sensitivity.reset_index(), width="stretch", hide_index=True)
+    if getattr(run, "sensitivity_ops", None) is not None and not run.sensitivity_ops.empty:
+        st.subheader("敏感性表 2（EBIT 率 × 第 1 年收入增速）")
+        st.dataframe(run.sensitivity_ops.reset_index(), width="stretch", hide_index=True)
     if run.report:
         st.markdown(run.report)
 

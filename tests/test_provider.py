@@ -367,3 +367,94 @@ def test_balance_sheet_vip_permission_falls_back_to_cached_per_code(tmp_path):
     assert set(first["ts_code"]) == {"000001.SZ", "000002.SZ"}
     assert list(first["equity"]) == [100, 100]
     assert set(second["ts_code"]) == {"000001.SZ", "000002.SZ"}
+
+
+def test_institutional_dcf_fields_normalize_lease_working_capital_and_one_offs():
+    from core.provider import normalize_income_statement
+
+    bs_raw = pd.DataFrame(
+        {
+            "ts_code": ["601138.SH"],
+            "ann_date": ["20260420"],
+            "end_date": ["20251231"],
+            "total_hldr_eqy_exc_min_int": [1500.0],
+            "money_cap": [400.0],
+            "trad_asset": [50.0],
+            "st_borr": [100.0],
+            "lt_borr": [80.0],
+            "lease_liab": [20.0],
+            "accounts_receiv": [300.0],
+            "inventories": [200.0],
+            "accounts_pay": [250.0],
+            "fix_assets": [600.0],
+            "use_right_assets": [25.0],
+            "lt_eqt_invest": [40.0],
+            "oth_eqt_tools_p_shr": [10.0],
+            "estimated_liab": [5.0],
+            "report_type": [1],
+            "comp_type": [1],
+        }
+    )
+    bs = normalize_balance_sheet(bs_raw)
+    assert bs.loc[0, "interest_debt"] == pytest.approx(200.0)  # 100 + 80 + 20 lease_liab
+    assert bs.loc[0, "lease_liab"] == pytest.approx(20.0)
+    assert bs.loc[0, "accounts_receiv"] == pytest.approx(300.0)
+    assert bs.loc[0, "fix_assets"] == pytest.approx(600.0)
+    assert bs.loc[0, "lt_eqt_invest"] == pytest.approx(40.0)
+
+    inc_raw = pd.DataFrame(
+        {
+            "ts_code": ["601138.SH"],
+            "ann_date": ["20260420"],
+            "end_date": ["20251231"],
+            "total_revenue": [5000.0],
+            "oper_cost": [4200.0],
+            "sell_exp": [100.0],
+            "admin_exp": [120.0],
+            "rd_exp": [150.0],
+            "biz_tax_surchg": [20.0],
+            "oth_income": [30.0],
+            "operate_profit": [440.0],
+            "fin_exp": [10.0],
+            "int_exp": [15.0],
+            "income_tax": [60.0],
+            "total_profit": [430.0],
+            "n_income": [370.0],
+            "n_income_attr_p": [360.0],
+            "minority_gain": [10.0],
+            "basic_eps": [1.80],
+            "diluted_eps": [1.75],
+            "assets_disp_income": [5.0],
+            "asset_impair_loss": [-8.0],
+            "non_oper_income": [3.0],
+            "non_oper_exp": [2.0],
+            "report_type": [1],
+            "comp_type": [1],
+        }
+    )
+    inc = normalize_income_statement(inc_raw)
+    assert inc.loc[0, "oper_cost"] == pytest.approx(4200.0)
+    assert inc.loc[0, "rd_exp"] == pytest.approx(150.0)
+    assert inc.loc[0, "int_exp"] == pytest.approx(15.0)
+    assert inc.loc[0, "diluted_eps"] == pytest.approx(1.75)
+    assert inc.loc[0, "assets_disp_income"] == pytest.approx(5.0)
+
+    cf_raw = pd.DataFrame(
+        {
+            "ts_code": ["601138.SH"],
+            "ann_date": ["20260420"],
+            "end_date": ["20251231"],
+            "n_cashflow_act": [450.0],
+            "c_pay_acq_const_fiolta": [120.0],
+            "depr_fa_coga_dpba": [60.0],
+            "amort_intang_assets": [10.0],
+            "lt_amort_deferred_exp": [5.0],
+            "report_type": [1],
+            "comp_type": [1],
+        }
+    )
+    cf = normalize_cash_flow(cf_raw)
+    assert cf.loc[0, "depreciation"] == pytest.approx(60.0)
+    assert cf.loc[0, "amort_intang"] == pytest.approx(10.0)
+    assert cf.loc[0, "lt_amort"] == pytest.approx(5.0)
+

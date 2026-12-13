@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
@@ -141,6 +141,7 @@ class ValuationView:
     forecast: pd.DataFrame
     assumptions: dict
     history: pd.DataFrame
+    sensitivity_ops: pd.DataFrame = field(default_factory=pd.DataFrame)
 
 
 @dataclass(frozen=True)
@@ -235,6 +236,7 @@ def _read_valuation(path: Path) -> ValuationView:
         forecast=_table(path / "forecast.parquet"),
         assumptions=assumptions,
         history=_table(path / "history.parquet"),
+        sensitivity_ops=_table(path / "sensitivity_ops.parquet"),
     )
 
 

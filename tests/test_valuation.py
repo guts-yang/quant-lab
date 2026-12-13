@@ -876,3 +876,244 @@ def test_run_all_valuations_matches_single_run(tmp_path):
     payload = json.loads((tmp_path / "out" / "valuation_600519_SH" / "assumptions.json").read_text(encoding="utf-8"))
     assert payload["scenarios"]["base"]["per_share"] == pytest.approx(single.scenarios["base"].per_share)
 
+
+# ---------------------------------------------------------------------------
+# 机构级 FCFF-WACC 重构专项测试
+# ---------------------------------------------------------------------------
+
+
+def test_hamada_beta_and_market_value_wacc():
+    from valuation.discount import compute_wacc, relever_beta, unlever_beta
+
+    beta_u = unlever_beta(1.2, 0.25, 0.5)
+    assert beta_u == pytest.approx(1.2 / (1.0 + 0.75 * 0.5))
+    assert relever_beta(beta_u, 0.25, 0.5) == pytest.approx(1.2)
+
+    w = compute_wacc(
+        risk_free=0.02,
+        risk_free_date="2026-12-13",
+        erp=0.055,
+        erp_source="Damodaran",
+        erp_date="2026-01",
+        beta_raw=1.1,
+        marginal_tax_rate=0.25,
+        market_equity=800.0,
+        interest_debt=200.0,
+        actual_borrowing_rate=0.04,
+        industry_d_to_e=0.30,
+        perpetuity_growth=0.025,
+    )
+    assert w.weight_equity == pytest.approx(0.8)
+    assert w.weight_debt == pytest.approx(0.2)
+    assert w.target_d_to_e == pytest.approx(0.30)
+    assert w.aftertax_cost_of_debt == pytest.approx(0.04 * 0.75)
+    assert w.wacc == pytest.approx(w.weight_equity * w.cost_of_equity + w.weight_debt * w.aftertax_cost_of_debt)
+    assert w.spread_ok
+
+
+def test_terminal_implied_roic_catches_foxconn_industrial_counterexample():
+    """提示词中的工业富联反例：NOPAT=1272.2亿，FCFF=780.6亿，WACC=8.02%，g=2.5% → RR=38.6%，ROIC=6.47% < WACC。"""
+    from valuation.model import check_terminal_implied_roic
+
+    rr, roic, destroying = check_terminal_implied_roic(
+        nopat_n=1272.2e8,
+        fcff_n=780.6e8,
+        wacc=0.0802,
+        perpetuity_growth=0.025,
+    )
+    assert rr == pytest.approx(0.3864, abs=1e-3)
+    assert roic == pytest.approx(0.0647, abs=1e-3)
+    assert destroying is True
+
+
+def test_institutional_fcff_engine_three_statement_balance_and_three_tv_methods():
+    from valuation.model import (
+        InstitutionalDcfInputs,
+        geometric_decay_path,
+        linear_decay_path,
+        reverse_dcf_institutional,
+        sensitivity_growth_ebit,
+        sensitivity_wacc_g,
+        stub_fraction_from_asof,
+        value_institutional_fcff,
+    )
+
+    geo = geometric_decay_path(0.20, 0.025, 5)
+    assert geo[0] == pytest.approx(0.20)
+    assert geo[-1] == pytest.approx(0.025)
+    lin = linear_decay_path(0.20, 0.025, 5)
+    assert lin[0] == pytest.approx(0.20)
+    assert lin[-1] == pytest.approx(0.025)
+    assert stub_fraction_from_asof(pd.Timestamp("2026-12-31")) == pytest.approx(1.0)
+    assert 0.4 < stub_fraction_from_asof(pd.Timestamp("2026-06-30")) < 0.6
+
+    inputs = InstitutionalDcfInputs(
+        revenue_base=1000.0e8,
+        growth_start=0.15,
+        perpetuity_growth=0.025,
+        forecast_years=7,
+        wacc=0.085,
+        effective_tax_rate=0.15,
+        ebit_margin_start=0.18,
+        ebit_margin_terminal=0.16,
+        gross_margin_start=0.35,
+        gross_margin_terminal=0.33,
+        sell_exp_ratio=0.06,
+        admin_exp_ratio=0.05,
+        rd_exp_ratio=0.06,
+        fix_assets_base=300.0e8,
+        composite_depr_rate=0.10,
+        intang_amort_base=10.0e8,
+        inflation_rate=0.02,
+        sales_to_capital=2.5,
+        dso=45.0,
+        dio=60.0,
+        dpo=50.0,
+        nwc_base=120.0e8,
+        steady_roic=0.15,
+        peer_ev_ebitda=12.0,
+        peer_ev_ebit=15.0,
+        mid_year_convention=True,
+        stub_fraction=1.0,
+        interest_debt=100.0e8,
+        cash=150.0e8,
+        trad_asset=20.0e8,
+        minority_interest=15.0e8,
+        preferred_perpetual=5.0e8,
+        estimated_liab=2.0e8,
+        non_operating_assets=30.0e8,
+        diluted_shares=10.0e8,
+        book_equity_base=500.0e8,
+    )
+    res = value_institutional_fcff(inputs)
+
+    # 三表配平检验
+    assert res.three_statement_balanced
+    assert res.max_balance_gap < 1e-4
+    # 年中折现检验：第 1 年折现期为 0.5
+    assert res.projection.iloc[0]["discount_period"] == pytest.approx(0.5)
+    # 终值三法齐全，主口径为方法 C
+    assert res.terminal.primary_method == "C"
+    assert res.terminal.tv_a_gordon > 0
+    assert res.terminal.tv_b_multiple is not None and res.terminal.tv_b_multiple > 0
+    assert res.terminal.tv_c_reinvestment > 0
+    assert res.terminal.roic_gt_wacc
+    assert res.terminal.spread_ge_2pct
+    # EV → 股权价值桥精确核对
+    expected_eq = (
+        res.bridge.enterprise_value
+        - 100.0e8
+        + 150.0e8
+        + 20.0e8
+        - 15.0e8
+        - 5.0e8
+        - 2.0e8
+        + 30.0e8
+    )
+    assert res.bridge.equity_value == pytest.approx(expected_eq)
+    assert res.per_share == pytest.approx(expected_eq / 10.0e8)
+
+    # 双敏感性矩阵
+    s1 = sensitivity_wacc_g(inputs)
+    s2 = sensitivity_growth_ebit(inputs)
+    assert s1.shape == (9, 5)
+    assert s2.shape == (5, 5)
+    assert s1.loc[0.085, 0.025] == pytest.approx(res.per_share)
+    assert s2.loc[0.18, 0.15] == pytest.approx(res.per_share)
+
+    # 反向 DCF：在现价等于基准每股价值时精确反解 WACC 与起始增速
+    rev = reverse_dcf_institutional(inputs, res.per_share, res)
+    assert rev.implied_wacc_converged
+    assert rev.implied_wacc == pytest.approx(inputs.wacc, abs=1e-4)
+    assert rev.implied_growth_converged
+    assert rev.implied_growth_start == pytest.approx(inputs.growth_start, abs=1e-4)
+    assert "现价" in rev.conclusion and "这是否合理取决于" in rev.conclusion
+
+
+def test_institutional_end_to_end_report_checklist_and_web_compat(tmp_path):
+    from valuation.scenario import render_report, run_valuation, write_outputs
+    import web.charts as charts
+    import web.load as web_load
+
+    income = _annual_statement(
+        "601138.SH",
+        [
+            ("2021-12-31", "2022-04-01", 4000e8, 3400e8, 60e8, 80e8, 100e8, 10e8, 15e8, 360e8, 10e8, 12e8, 50e8, 350e8, 300e8, 1.50, 1.48, 2e8, -5e8),
+            ("2022-12-31", "2023-04-01", 4400e8, 3740e8, 66e8, 88e8, 110e8, 11e8, 16e8, 395e8, 10e8, 12e8, 55e8, 385e8, 330e8, 1.65, 1.62, 3e8, -4e8),
+            ("2023-12-31", "2024-04-01", 4800e8, 4080e8, 72e8, 96e8, 120e8, 12e8, 18e8, 430e8, 10e8, 13e8, 60e8, 420e8, 360e8, 1.80, 1.76, 4e8, -6e8),
+            ("2024-12-31", "2025-04-01", 5300e8, 4505e8, 80e8, 106e8, 132e8, 13e8, 20e8, 480e8, 12e8, 14e8, 66e8, 468e8, 402e8, 2.01, 1.97, 5e8, -8e8),
+        ],
+        [
+            "total_revenue", "oper_cost", "sell_exp", "admin_exp", "rd_exp", "biz_tax_surchg", "oth_income",
+            "operate_profit", "fin_exp", "int_exp", "income_tax", "total_profit", "n_income_attr",
+            "basic_eps", "diluted_eps", "assets_disp_income", "asset_impair_loss",
+        ],
+    )
+    balance = _annual_statement(
+        "601138.SH",
+        [
+            ("2021-12-31", "2022-04-01", 1200e8, 300e8, 20e8, 180e8, 10e8, 20e8, 500e8, 400e8, 450e8, 400e8, 50e8, 5e8, 2e8),
+            ("2022-12-31", "2023-04-01", 1350e8, 340e8, 25e8, 190e8, 12e8, 22e8, 550e8, 440e8, 490e8, 440e8, 55e8, 5e8, 2e8),
+            ("2023-12-31", "2024-04-01", 1500e8, 380e8, 30e8, 200e8, 14e8, 25e8, 600e8, 480e8, 530e8, 480e8, 60e8, 5e8, 2e8),
+            ("2024-12-31", "2025-04-01", 1680e8, 420e8, 35e8, 210e8, 16e8, 28e8, 660e8, 530e8, 580e8, 520e8, 65e8, 5e8, 2e8),
+        ],
+        [
+            "equity", "cash", "trad_asset", "interest_debt", "lease_liab", "minority_interest",
+            "accounts_receiv", "inventories", "accounts_pay", "fix_assets", "lt_eqt_invest", "oth_eqt_tools_p_shr", "estimated_liab",
+        ],
+    )
+    cashflow = _annual_statement(
+        "601138.SH",
+        [
+            ("2021-12-31", "2022-04-01", 380e8, 90e8, 40e8, 5e8),
+            ("2022-12-31", "2023-04-01", 410e8, 100e8, 44e8, 6e8),
+            ("2023-12-31", "2024-04-01", 450e8, 110e8, 48e8, 7e8),
+            ("2024-12-31", "2025-04-01", 500e8, 120e8, 52e8, 8e8),
+        ],
+        ["ocf", "capex", "depreciation", "amort_intang"],
+    )
+    instruments = pd.DataFrame(
+        {"ts_code": ["601138.SH"], "list_date": [pd.Timestamp("2018-06-08")], "delist_date": [pd.NaT], "list_status": ["L"], "industry": ["通信设备"], "name": ["工业富联"]}
+    )
+    daily_basic = pd.DataFrame({"ts_code": ["601138.SH"], "trade_date": [pd.Timestamp("2025-04-30")], "close": [25.0], "total_mv": [5000e8]})
+    daily = _daily([10.0 + 0.01 * i for i in range(400)])
+
+    class _Provider:
+        def get_income_statements(self, periods):
+            return income
+        def get_cash_flows(self, periods):
+            return cashflow
+        def get_balance_sheets(self, periods):
+            return balance
+        def get_instruments(self, asof):
+            return instruments
+        def get_daily_basic(self, asof):
+            return daily_basic
+        def get_stock_ohlc(self, code, start, end):
+            return daily
+        def get_index_daily(self, code, start, end):
+            return daily
+
+    report = run_valuation(_Provider(), "601138.SH", pd.Timestamp("2025-04-30"), approvals_path=tmp_path / "missing.json")
+    assert report.wacc_breakdown is not None
+    assert report.reverse_dcf_detail is not None
+    assert len(report.quality_checks) == 26
+    assert report.scenarios["bear"].inputs.ebit_margin_terminal < report.scenarios["base"].inputs.ebit_margin_terminal
+    assert report.scenarios["bear"].per_share < report.scenarios["base"].per_share < report.scenarios["bull"].per_share
+
+    out_dir = tmp_path / "601138.SH_20250430"
+    write_outputs(report, out_dir)
+    assert (out_dir / "sensitivity_ops.parquet").exists()
+
+    md = render_report(report)
+    for section in ("1. 数据源表", "2. 核心假设表", "3. 逐年预测表", "4. WACC 推导表", "5. 终值三法对比表", "6. EV → 普通股股权价值桥", "7. 内部一致三情景", "8. 反向 DCF 结论", "9. 交付前质量检查清单", "10. 一句话结论"):
+        assert section in md
+
+    # Web 端读取与渲染兼容测试
+    view = web_load._read_valuation(out_dir)
+    assert not view.sensitivity_ops.empty
+    process_text = charts.calculation_process(view.assumptions, view.forecast, view.scenarios)
+    assert "机构级 FCFF ↔ WACC" in process_text
+    assert "反向 DCF" in process_text
+
+
