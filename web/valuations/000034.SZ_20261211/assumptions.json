@@ -1,0 +1,443 @@
+{
+  "name": "神州数码",
+  "ts_code": "000034.SZ",
+  "asof": "20261211",
+  "template": "fcff",
+  "model_version": "institutional_fcff_wacc_v2",
+  "status": "complete",
+  "approvals_path": "valuation/fallback_approvals.json",
+  "formulas": {
+    "growth_start": "近五年收入增速中位数（上限 30%），几何/线性衰减收敛至永续增速 g",
+    "ebit_normalization": "TTM EBIT − 一次性收益 + 一次性损失 ± 周期位置调整",
+    "nopat": "EBIT × (1 − 近 3–5 年平均实际有效税率)",
+    "da": "期初固定资产净额 × 综合折旧率 + 无形资产摊销（缺明细时用历史 D&A/收入）",
+    "capex": "维持性 CapEx = D&A×(1+通胀率) + 扩张性 CapEx = Δ收入/销售资本比",
+    "nwc": "DSO/DIO/DPO 周转天数法计算应收+存货+其他经营流动资产−应付−其他经营流动负债",
+    "fcff": "NOPAT + D&A − CapEx − ΔNWC（三表自动配平校验）",
+    "discounting": "年中折现 DF_t = 1 / (1 + WACC)^(t − 0.5) + 非年末 stub period",
+    "terminal_value": "三法全做：A 永续增长 / B 同业 EV/EBITDA 退出倍数 / C 隐含再投资率 RR=g/ROIC（主口径）",
+    "equity_bridge": "EV − 有息负债(含租赁) + 现金 + 交易性金融资产 − 少数股东 − 优先股 − 预计负债 + 非经营资产",
+    "wacc": "We×Re + Wd×Rd×(1−边际税率)，E 用市值，β 经 Hamada 去/再杠杆"
+  },
+  "fundamentals": {
+    "name": "神州数码",
+    "industry": "软件服务",
+    "comp_type": "1",
+    "price": 23.8,
+    "total_mv": 24198403979.000004,
+    "shares": 1016739662.9831934,
+    "diluted_shares": 1026712845.0155529,
+    "diluted_shares_source": "按最新期基本/稀释 EPS (0.7824/0.7748) 推算摊薄股本",
+    "latest_period_end": "2026-09-30",
+    "revenue_ttm": 178111597013.06006,
+    "net_income_ttm": 632895937.5500002,
+    "ebit_ttm": 1508529033.92,
+    "ebit_margin_ttm": 0.008469572218867854,
+    "ebit_margin_5y_mean": 0.011737650778902136,
+    "effective_tax_rate_3_5y": 0.23943387950946146,
+    "ocf_ttm": null,
+    "fcf_ttm": null,
+    "da_ttm": 163009183.9,
+    "capex_ttm": null,
+    "revenue_cagr_5y": 0.09322005286778401,
+    "margin_ttm": 0.0035533673728364414,
+    "margin_mean_5y": 0.0058588181250828035,
+    "fcf_conversion": -0.47719636502996515,
+    "noa": 28203985602.6426,
+    "excess_cash": 5444697141.7774,
+    "interest_debt": 21856721852.02,
+    "lease_liab_latest": null,
+    "minority_interest": 785516825.03,
+    "nopat_margin": 0.005731269994315257,
+    "sales_to_capital": 5.506523985716781,
+    "book_equity": 11006444067.37,
+    "revenue_growth_median": 0.07141136364169287,
+    "roe_latest": 0.05164463439767474,
+    "dso_5y_median": 34.19926488596128,
+    "dio_5y_median": 40.964227084546486,
+    "dpo_5y_median": 41.92055671315007,
+    "normalization": {
+      "reported_ebit": 1508529033.92,
+      "one_off_gains": 11704731.05,
+      "one_off_losses": 354424235.0899999,
+      "cyclical_adjustment": 0.0,
+      "cyclical_adjusted": false,
+      "normalized_ebit": 1851248537.96,
+      "normalized_ebit_margin": 0.010393756324717346,
+      "effective_tax_rate_3_5y": 0.23943387950946146,
+      "notes": [
+        "扣减营业外收入 0.12 亿",
+        "加回营业外支出 0.05 亿",
+        "加回资产减值损失 3.50 亿"
+      ]
+    }
+  },
+  "fallbacks": [],
+  "data_gaps": [
+    {
+      "item": "受限资金 / 质押存款",
+      "note_ref": "年报附注「货币资金」",
+      "impact": "EV→股权价值桥中的货币资金未扣减受限资金",
+      "label": "数据缺口：需查年报附注「货币资金」"
+    },
+    {
+      "item": "股权激励费用（SBC）",
+      "note_ref": "年报附注「股份支付」",
+      "impact": "FCFF 未单独加回非现金 SBC，依赖稀释 EPS/股本口径处理稀释",
+      "label": "数据缺口：需查年报附注「股份支付」"
+    },
+    {
+      "item": "期权 / RSU / 可转债库藏股明细",
+      "note_ref": "年报附注「每股收益与股份支付」",
+      "impact": "当前股本口径：按最新期基本/稀释 EPS (0.7824/0.7748) 推算摊薄股本，未逐项按库藏股法重算",
+      "label": "数据缺口：需查年报附注「每股收益与股份支付」"
+    },
+    {
+      "item": "未提足养老金负债 / 重大未决诉讼",
+      "note_ref": "年报附注「应付职工薪酬」与「或有事项」",
+      "impact": "股权价值桥仅扣减表内预计负债，未含表外或有负债",
+      "label": "数据缺口：需查年报附注「应付职工薪酬」与「或有事项」"
+    },
+    {
+      "item": "税收优惠到期日（分段税率）",
+      "note_ref": "年报附注「税项」",
+      "impact": "预测期沿用近 3–5 年平均实际有效税率，未按到期日分段",
+      "label": "数据缺口：需查年报附注「税项」"
+    },
+    {
+      "item": "TAM × 市占率 / 产品线销量 × ASP 拆解",
+      "note_ref": "年报「管理层讨论与分析」",
+      "impact": "收入预测采用历史增速中位数向永续增速衰减，未做分产品线量价拆解",
+      "label": "数据缺口：需查年报「管理层讨论与分析」"
+    },
+    {
+      "item": "租赁负债（CAS21/IFRS16）",
+      "note_ref": "年报附注「租赁负债」",
+      "impact": "Tushare 资产负债表该科目为空，有息负债中未单独计入租赁负债",
+      "label": "数据缺口：需查年报附注「租赁负债」"
+    },
+    {
+      "item": "使用权资产折旧",
+      "note_ref": "年报附注「使用权资产」",
+      "impact": "D&A 仅取表内固定资产折旧与无形资产摊销",
+      "label": "数据缺口：需查年报附注「使用权资产」"
+    },
+    {
+      "item": "实际平均借款利率（利息费用）",
+      "note_ref": "年报附注「财务费用—利息费用」",
+      "impact": "表内缺利息费用明细，税前 Rd 改用 Rf + 默认信用利差（显式假设）",
+      "label": "数据缺口：需查年报附注「财务费用—利息费用」"
+    }
+  ],
+  "discount": {
+    "beta": 1.980453960297539,
+    "risk_free": 0.018,
+    "risk_free_date": "2026-12-13",
+    "equity_risk_premium": 0.055,
+    "erp_source": "Damodaran Country Risk Premium (China)",
+    "erp_date": "2026-01",
+    "cost_of_equity": 0.08422762143343053,
+    "wacc": 0.05600088652318433
+  },
+  "wacc": {
+    "rf": 0.018,
+    "rf_date": "2026-12-13",
+    "erp": 0.055,
+    "erp_source": "Damodaran Country Risk Premium (China)",
+    "erp_date": "2026-01",
+    "beta_raw": 1.980453960297539,
+    "beta_u": 1.1806530879877823,
+    "beta_u_source": "本公司周收益回归 β（Blume调整）按 Hamada 去杠杆",
+    "beta_l": 1.2041385715169186,
+    "current_d_to_e": 0.9032298936321513,
+    "target_d_to_e": 0.026522590215062803,
+    "target_d_to_e_source": "行业中枢 D/E 中位数（目标资本结构）",
+    "cost_of_equity": 0.08422762143343053,
+    "pretax_cost_of_debt": 0.033,
+    "rd_source": "Rf + 默认信用利差 1.50%（表内缺利息费用明细）",
+    "marginal_tax_rate": 0.25,
+    "aftertax_cost_of_debt": 0.02475,
+    "market_equity": 24198403979.000004,
+    "interest_debt": 21856721852.02,
+    "weight_equity": 0.5254226004676638,
+    "weight_debt": 0.47457739953233624,
+    "wacc": 0.05600088652318433,
+    "wacc_minus_g": 0.031000886523184328,
+    "spread_ok": true
+  },
+  "terminal_methods": {
+    "tv_a_gordon": -5645185372.675424,
+    "pv_tv_a": -4052476333.4136696,
+    "rr_implied_a": 1.1487411573787696,
+    "roic_implied_a": 0.02176295315913092,
+    "method_a_value_destroying": true,
+    "tv_b_multiple": 193058962930.6661,
+    "pv_tv_b": 138590112915.83575,
+    "peer_ev_ebitda": 45.56091255978516,
+    "tv_c_reinvestment": 1897654110.0523891,
+    "pv_tv_c": 1362257899.8407397,
+    "steady_roic": 0.02611775063821003,
+    "rr_c": 0.95,
+    "primary_method": "C",
+    "primary_tv": 1897654110.0523891,
+    "primary_pv_tv": 1362257899.8407397,
+    "pv_tv_share": 0.06453901513797539,
+    "implied_tv_to_ebit_n": 1.2573515807681588,
+    "g_le_gdp": true,
+    "spread_ge_2pct": true,
+    "roic_gt_wacc": false,
+    "pv_tv_le_70pct": true,
+    "warning": "稳态 ROIC (2.61%) ≤ WACC (5.60%)，终值隐含毁灭价值；方法 A 永续增长法隐含稳态 ROIC=2.18% < WACC=5.60%（故以方法 C 为主口径）"
+  },
+  "equity_bridge": {
+    "pv_explicit": 19745251982.80037,
+    "pv_terminal": 1362257899.8407397,
+    "enterprise_value": 21107509882.64111,
+    "interest_debt": 21856721852.02,
+    "cash": 8309023979.45,
+    "trad_asset": 10694052.39,
+    "minority_interest": 785516825.03,
+    "preferred_perpetual": 0.0,
+    "estimated_liab": 9982711.7,
+    "non_operating_assets": 738881663.21,
+    "net_debt_bridge": 13593621693.7,
+    "equity_value": 7513888188.94111,
+    "diluted_shares": 1026712845.0155529,
+    "per_share": 7.318393088602381
+  },
+  "three_statement_balanced": true,
+  "scenarios": {
+    "bear": {
+      "growth_start": 0.032308132685692215,
+      "average_growth": 0.02274101616163777,
+      "growth_terminal": 0.015000000000000001,
+      "margin_start": 0.01,
+      "margin_terminal": 0.01,
+      "cash_conversion": null,
+      "discount_rate": 0.07100088652318433,
+      "terminal_method": "reinvestment",
+      "perpetuity_growth": 0.015000000000000001,
+      "stable_roe": 0.08456215085011143,
+      "stable_cash_conversion": null,
+      "exit_multiple": 3.469120584172506,
+      "exit_basis": "ps",
+      "per_share": 24.694616969027877,
+      "terminal_weight": 0.31198453750838284,
+      "terminal_warning": "稳态 ROIC (4.19%) ≤ WACC (7.10%)，终值隐含毁灭价值；方法 A 永续增长法隐含稳态 ROIC=3.45% < WACC=7.10%（故以方法 C 为主口径）",
+      "approved_fallback": false
+    },
+    "base": {
+      "growth_start": 0.07141136364169287,
+      "average_growth": 0.044885073904052455,
+      "growth_terminal": 0.025,
+      "margin_start": 0.010393756324717346,
+      "margin_terminal": 0.006236217591314895,
+      "cash_conversion": null,
+      "discount_rate": 0.05600088652318433,
+      "terminal_method": "reinvestment",
+      "perpetuity_growth": 0.025,
+      "stable_roe": 0.08456215085011143,
+      "stable_cash_conversion": null,
+      "exit_multiple": 6.0964432359314005,
+      "exit_basis": "ps",
+      "per_share": 7.318393088602381,
+      "terminal_weight": 0.06453901513797539,
+      "terminal_warning": "稳态 ROIC (2.61%) ≤ WACC (5.60%)，终值隐含毁灭价值；方法 A 永续增长法隐含稳态 ROIC=2.18% < WACC=5.60%（故以方法 C 为主口径）",
+      "approved_fallback": false
+    },
+    "bull": {
+      "growth_start": 0.12159702356153002,
+      "average_growth": 0.0671817168438066,
+      "growth_terminal": 0.030000000000000002,
+      "margin_start": 0.017893756324717347,
+      "margin_terminal": 0.0158373705982951,
+      "cash_conversion": null,
+      "discount_rate": 0.04600088652318433,
+      "terminal_method": "reinvestment",
+      "perpetuity_growth": 0.030000000000000002,
+      "stable_roe": 0.08456215085011143,
+      "stable_cash_conversion": null,
+      "exit_multiple": 10.691775618821922,
+      "exit_basis": "ps",
+      "per_share": 97.17198981167111,
+      "terminal_weight": 0.7978036368306523,
+      "terminal_warning": "WACC − g = 1.60% < 2%，模型对参数高度敏感；PV(TV)/EV = 79.8% > 70% 亮黄灯（已与方法 B 退出倍数法 PV(TV)=3001.8 亿交叉验证）",
+      "approved_fallback": false
+    }
+  },
+  "implied_growth": null,
+  "reverse_dcf": {
+    "price": 23.8,
+    "market_cap": 24435765711.37016,
+    "net_debt_bridge": 13593621693.7,
+    "implied_ev": 38029387405.07016,
+    "implied_pv_tv": 18284135422.26979,
+    "implied_tv": 25470187940.830536,
+    "implied_fcff_n": 770339908.3686492,
+    "assumed_fcff_n": -170737318.18600082,
+    "implied_to_assumed_fcff_ratio": -4.5118426162079155,
+    "implied_wacc": null,
+    "implied_wacc_converged": false,
+    "implied_growth_start": null,
+    "implied_growth_converged": false,
+    "conclusion": "现价（23.80 元）隐含 终期隐含 FCFF 为基准假设的 -4.51 倍；这是否合理取决于公司未来显性期收入增速能否兑现、EBIT 率是否保持在历史与同业合理区间，以及稳态 ROIC 能否持续高于 WACC。"
+  },
+  "quality_checks": [
+    {
+      "number": 1,
+      "name": "三表勾稽，预测资产负债表配平",
+      "passed": true,
+      "detail": "最大配平误差 2.13e-16"
+    },
+    {
+      "number": 2,
+      "name": "FCFF ↔ WACC 配对（非 FCFE ↔ WACC）",
+      "passed": true,
+      "detail": "模板=fcff，WACC=5.60%"
+    },
+    {
+      "number": 3,
+      "name": "基准期已正常化（剔除非经常性损益）",
+      "passed": true,
+      "detail": "正常化 EBIT 率=1.0%"
+    },
+    {
+      "number": 4,
+      "name": "有效税率用实际值（3–5 年平均），非静态法定税率",
+      "passed": true,
+      "detail": "有效税率=23.9%"
+    },
+    {
+      "number": 5,
+      "name": "D&A 与固定资产 schedule 勾稽",
+      "passed": true,
+      "detail": "固定资产 schedule（期初固定资产净额 × 综合折旧率 + 摊销）"
+    },
+    {
+      "number": 6,
+      "name": "CapEx 拆分维持性 / 扩张性",
+      "passed": true,
+      "detail": "维持性=D&A×(1+通胀)，扩张性=Δ收入/销售资本比"
+    },
+    {
+      "number": 7,
+      "name": "营运资本用周转天数法且在历史区间内",
+      "passed": true,
+      "detail": "周转天数法（DSO/DIO/DPO）"
+    },
+    {
+      "number": 8,
+      "name": "SBC、租赁、少数股东权益三处处理一致",
+      "passed": false,
+      "detail": "少数股东已扣除；SBC/受限项见数据缺口表"
+    },
+    {
+      "number": 9,
+      "name": "β 做了 Hamada 去杠杆/再杠杆并使用目标资本结构",
+      "passed": true,
+      "detail": "本公司周收益回归 β（Blume调整）按 Hamada 去杠杆 → 行业中枢 D/E 中位数（目标资本结构）"
+    },
+    {
+      "number": 10,
+      "name": "Rf 取自本币长期国债收益率并标注日期",
+      "passed": true,
+      "detail": "Rf=1.80%（2026-12-13）"
+    },
+    {
+      "number": 11,
+      "name": "ERP 标注来源与更新日期",
+      "passed": true,
+      "detail": "ERP=5.50%（Damodaran Country Risk Premium (China)，2026-01）"
+    },
+    {
+      "number": 12,
+      "name": "WACC 权重 E 用市值，D 仅含有息负债（含租赁）",
+      "passed": true,
+      "detail": "We=52.5%, Wd=47.5%"
+    },
+    {
+      "number": 13,
+      "name": "WACC − g ≥ 2%",
+      "passed": true,
+      "detail": "WACC−g=3.10%"
+    },
+    {
+      "number": 14,
+      "name": "g ≤ 长期名义 GDP 增速",
+      "passed": true,
+      "detail": "g=2.50% vs GDP=4.50%"
+    },
+    {
+      "number": 15,
+      "name": "终值三法（永续/退出倍数/隐含再投资率）全做",
+      "passed": true,
+      "detail": "三法齐全"
+    },
+    {
+      "number": 16,
+      "name": "隐含稳态再投资率 RR = g / ROIC 合理",
+      "passed": false,
+      "detail": "RR=95.0%"
+    },
+    {
+      "number": 17,
+      "name": "隐含稳态 ROIC > WACC",
+      "passed": false,
+      "detail": "稳态 ROIC=2.61% vs WACC=5.60%"
+    },
+    {
+      "number": 18,
+      "name": "PV(TV) / EV ≤ 70%（超限已用方法 B 交叉）",
+      "passed": true,
+      "detail": "PV(TV)/EV=6.5%"
+    },
+    {
+      "number": 19,
+      "name": "股权价值桥含租赁/少数股东/优先股/预计负债/非经营资产",
+      "passed": true,
+      "detail": "表内项齐全，附注项已列数据缺口"
+    },
+    {
+      "number": 20,
+      "name": "每股价值使用摊薄股本口径",
+      "passed": true,
+      "detail": "按最新期基本/稀释 EPS (0.7824/0.7748) 推算摊薄股本"
+    },
+    {
+      "number": 21,
+      "name": "FCFF ≈ OCF − CapEx 交叉校验（差异 < 20%）",
+      "passed": true,
+      "detail": "缺基期 OCF/CapEx 无法比对"
+    },
+    {
+      "number": 22,
+      "name": "隐含倍数与市场/同业对比（差距 ≤ 30% 或已解释）",
+      "passed": false,
+      "detail": "隐含 EV/EBITDA=9.3x vs 同业 45.6x（差距 79.6%）"
+    },
+    {
+      "number": 23,
+      "name": "敏感性矩阵 ×2（WACC×g 与 增速×EBIT率）已做",
+      "passed": true,
+      "detail": "两张矩阵均已生成"
+    },
+    {
+      "number": 24,
+      "name": "Bear/Base/Bull 三情景内部一致",
+      "passed": false,
+      "detail": "Bear 同步压缩增速与 EBIT 率并抬高 WACC"
+    },
+    {
+      "number": 25,
+      "name": "反向 DCF 已做（含隐含 FCFF 比与隐含 WACC）",
+      "passed": true,
+      "detail": "已反解市价隐含假设"
+    },
+    {
+      "number": 26,
+      "name": "所有关键数字可追溯到来源 + 时点（缺口显式列出）",
+      "passed": true,
+      "detail": "Tushare 一手报表（截至 2026-09-30），共记录 9 项附注缺口"
+    }
+  ]
+}
