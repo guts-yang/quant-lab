@@ -18,3 +18,9 @@ build/
 
 # 行情缓存
 data/
+
+# 本机估值快照。全市场结果不进 Git，需要时再发布到 web/valuations/。
+web/valuations/
+
+# financial_api 本地产物。duckdb、parquet、data/ 由该目录自己的 .gitignore 挡住。
+node_modules/
