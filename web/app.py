@@ -16,6 +16,7 @@ sys.path[:] = [path for path in sys.path if path != _HERE]
 sys.path.insert(0, _HERE)
 
 from chains import available_chains, available_segments, matches
+from chan_board import render_price_structure_board
 from charts import (
     HISTORY_WINDOWS,
     calculation_process,
@@ -830,8 +831,8 @@ if snapshots:
     if snapshot.sample:
         st.warning("当前是示例数据，用来看页面长什么样。发布真实截面后，这个日期会从列表里消失。")
 
-holding_tab, reject_tab, backtest_tab, etf_rot_tab, research_tab, valuation_tab, chan_tab, book_tab, about_tab = st.tabs(
-    ["候选持仓", "为什么没入选", "回测", "ETF 轮动", "研究结论", "估值", "缠论", "交易清单", "这些数字怎么来的"]
+holding_tab, reject_tab, backtest_tab, etf_rot_tab, research_tab, valuation_tab, chan_tab, structure_tab, book_tab, about_tab = st.tabs(
+    ["候选持仓", "为什么没入选", "回测", "ETF 轮动", "研究结论", "估值", "缠论", "分型与价格结构", "交易清单", "这些数字怎么来的"]
 )
 with holding_tab:
     if snapshot is None:
@@ -853,6 +854,8 @@ with valuation_tab:
     _render_valuations()
 with chan_tab:
     _render_chan()
+with structure_tab:
+    render_price_structure_board()
 with book_tab:
     _render_books()
 with about_tab:
