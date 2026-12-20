@@ -1,0 +1,35 @@
+import { describe, expect, test } from 'vitest';
+import { redactText, redactValue } from '../../src/infrastructure/credentials/redact.js';
+
+describe('secret redaction', () => {
+  test.each([
+    ['Authorization: Bearer fixture-token', 'Authorization:[REDACTED]'],
+    ['authorization = bearer fixture-token==', 'authorization=[REDACTED]'],
+    ['token=apikey=fixture-token', 'token=[REDACTED]'],
+    ['apikey=ACCESS_TOKEN = token=nested', 'apikey=[REDACTED] = token=[REDACTED]'],
+    ['x-token=fixture-token; cookie=fixture-cookie', 'x-token=[REDACTED]; cookie=[REDACTED]'],
+    ['Bearer fixture-token._~+/==', 'Bearer [REDACTED]'],
+  ])('redacts complete credential boundaries in %s', (input, expected) => {
+    expect(redactText(input)).toBe(expected);
+    expect(redactText(input)).toBe(expected);
+  });
+
+  test('redacts secret keys recursively without mutating the input', () => {
+    const input = {
+      headers: { authorization: 'Bearer top-secret' },
+      nested: [{ api_key: 'top-secret' }, { safe: 'visible' }],
+    };
+
+    expect(redactValue(input)).toEqual({
+      headers: { authorization: '[REDACTED]' },
+      nested: [{ api_key: '[REDACTED]' }, { safe: 'visible' }],
+    });
+    expect(input.headers.authorization).toBe('Bearer top-secret');
+  });
+
+  test('redacts known secret values embedded in ordinary strings', () => {
+    expect(redactValue({ message: 'request failed for top-secret' }, ['top-secret'])).toEqual({
+      message: 'request failed for [REDACTED]',
+    });
+  });
+});

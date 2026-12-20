@@ -317,12 +317,10 @@ def test_pending_fallback_says_uncalculable_and_skips_the_value_curve():
     assert not module.value_frame(scenarios).empty
 
 
-def test_pending_base_charts_bear_and_bull_and_leaves_base_blank():
+def test_pending_base_charts_bear_and_bull_and_leaves_base_blank(tmp_path):
     """基准起始增速待审时，每股价值留空。熊市和牛市仍用情景表里的数，建议兜底不进图。
 
-    待审形态用合成数据测，不再断言某只股票的基准为空：全市场重跑后贵州茅台
-    600519.SH_20261110 三个情景都已算出，基准不再待审。已发布快照只按情景表
-    原样核对，不写死任何一只股票的旧数字。
+    待审形态和三情景齐全的形态都写在测试自己的临时目录里，不读仓库里的全市场快照。
     """
     module = _chart_module()
     price = 100.0
@@ -400,8 +398,26 @@ def test_pending_base_charts_bear_and_bull_and_leaves_base_blank():
             assert got_growth == pytest.approx(float(raw_growth))
             assert got_growth != pytest.approx(float(proposed))
 
-    # 当前已发布的贵州茅台三情景齐全：只与情景表原样核对，不写死具体数值。
-    complete_dir = ROOT / "web" / "valuations" / "600519.SH_20261110"
+    # 三情景齐全的临时快照：只与情景表原样核对，不读仓库里的全市场结果。
+    complete_dir = tmp_path / "600519.SH_20261110"
+    complete_dir.mkdir()
+    complete_scenarios = pd.DataFrame(
+        {
+            "scenario": ["bear", "base", "bull"],
+            "per_share": [80.0, 120.0, 150.0],
+            "growth_start": [0.02, 0.10, 0.18],
+        }
+    )
+    complete_assumptions = {
+        "name": "临时齐全公司",
+        "ts_code": "600519.SH",
+        "asof": "20261110",
+        "template": "fcff",
+        "fundamentals": {"price": 100.0},
+        "fallbacks": [],
+    }
+    (complete_dir / "assumptions.json").write_text(json.dumps(complete_assumptions), encoding="utf-8")
+    complete_scenarios.to_parquet(complete_dir / "scenarios.parquet", index=False)
     complete_assumptions = json.loads((complete_dir / "assumptions.json").read_text(encoding="utf-8"))
     complete_scenarios = pd.read_parquet(complete_dir / "scenarios.parquet")
     assert not module.has_pending_fallback(complete_assumptions)
@@ -416,15 +432,79 @@ def test_pending_base_charts_bear_and_bull_and_leaves_base_blank():
     assert list(module.value_frame(complete_scenarios, complete_assumptions)["情景"]) == ["熊市", "基准", "牛市"]
 
 
-def test_published_runs_and_missing_values_do_not_raise_typeerror():
-    """仍缺基准的已发布快照、三情景齐全的已发布快照、每股价值全空的待审兜底，打开时都不能抛 TypeError。
+def test_published_runs_and_missing_values_do_not_raise_typeerror(tmp_path):
+    """缺基准的快照、三情景齐全的快照、每股价值全空的待审兜底，打开时都不能抛 TypeError。
 
-    旧快照 600900.SH_20261116 / 000034.SZ_20261116 已被 asof=20261110 全市场
-    覆盖，不再写死旧目录与旧数字。已发布部分只与当前情景表原样核对（三情景
-    齐全、待审时基准留空、现值/敏感性不崩）；带具体百分比的完整路径用合成数据测。
+    快照写在测试自己的临时目录里。全市场结果不在仓库中，不再读取 web/valuations。
     """
     module = _chart_module()
-    root = ROOT / "web" / "valuations"
+    root = tmp_path / "valuations"
+    root.mkdir()
+    pending_dir = root / "000002.SZ_20261110"
+    pending_dir.mkdir()
+    (pending_dir / "assumptions.json").write_text(
+        json.dumps(
+            {
+                "name": "万科A",
+                "ts_code": "000002.SZ",
+                "asof": "20261110",
+                "template": "fcff",
+                "fundamentals": {"price": 6.5},
+                "fallbacks": [
+                    {
+                        "field": "nopat_margin",
+                        "reason": "税后经营利润率无法计算",
+                        "proposed": None,
+                        "status": "pending_review",
+                        "computed": None,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    pd.DataFrame(
+        {
+            "scenario": ["bear", "base", "bull"],
+            "per_share": [1.2, None, 2.4],
+            "growth_start": [0.01, None, 0.08],
+        }
+    ).to_parquet(pending_dir / "scenarios.parquet", index=False)
+    pd.DataFrame(
+        {"scenario": ["base"], "year": [1], "growth": [0.01], "revenue": [1.0e9], "margin": [0.1], "net_income": [1.0e8], "fcfe": [8.0e7]}
+    ).to_parquet(pending_dir / "forecast.parquet", index=False)
+    pd.DataFrame({"0.05": [1.0]}, index=pd.Index([0.08], name="discount_rate")).to_parquet(pending_dir / "sensitivity.parquet")
+    complete_dir = root / "600519.SH_20261110"
+    complete_dir.mkdir()
+    (complete_dir / "assumptions.json").write_text(
+        json.dumps(
+            {
+                "name": "贵州茅台",
+                "ts_code": "600519.SH",
+                "asof": "20261110",
+                "template": "fcfe",
+                "fundamentals": {"price": 100.0, "revenue_ttm": 1.0e11, "fcf_ttm": 8.0e9, "fcf_conversion": 0.8, "shares": 1.0e9},
+                "discount": {"beta": 1.0, "risk_free": 0.018, "equity_risk_premium": 0.055, "cost_of_equity": 0.073},
+                "fallbacks": [],
+                "scenarios": {"base": {"average_growth": 0.05}},
+                "implied_growth": {"average_growth": 0.06},
+            }
+        ),
+        encoding="utf-8",
+    )
+    pd.DataFrame(
+        {
+            "scenario": ["bear", "base", "bull"],
+            "per_share": [80.0, 120.0, 150.0],
+            "pv_explicit": [4.0e10, 5.0e10, 6.0e10],
+            "pv_terminal": [4.0e10, 7.0e10, 9.0e10],
+            "growth_start": [0.01, 0.05, 0.08],
+        }
+    ).to_parquet(complete_dir / "scenarios.parquet", index=False)
+    pd.DataFrame(
+        {"scenario": ["base"], "year": [1], "growth": [0.05], "revenue": [1.05e11], "margin": [0.1], "net_income": [1.05e10], "fcfe": [8.4e9]}
+    ).to_parquet(complete_dir / "forecast.parquet", index=False)
+    pd.DataFrame().to_parquet(complete_dir / "sensitivity.parquet")
 
     def load(name: str):
         directory = root / name

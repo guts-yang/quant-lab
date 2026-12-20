@@ -6,7 +6,7 @@ A 股研究记录。从 T-1 数据取出截面，完成排雷、打分、回测�
 
 ![中国移动 DCF 估值](docs/assets/china-mobile-dcf-20261110.svg)
 
-上图是中国移动（600941.SH）在 2026-11-10 的股权现金流估值，数字来自 [`web/valuations/600941.SH_20261110`](web/valuations/600941.SH_20261110)。现价 101.55 元。熊市每股价值 92.35 元，比现价低 9.1%；牛市每股价值 306.70 元，比现价高 202.0%。基准情景的起始增速仍待审核，正式每股价值留空，图里也不补一根基准柱。
+上图是中国移动（600941.SH）在 2026-11-10 的股权现金流估值，图文件是 [`docs/assets/china-mobile-dcf-20261110.svg`](docs/assets/china-mobile-dcf-20261110.svg)。全市场估值快照只留在本机的 `web/valuations/`，不进入 Git。现价 101.55 元。熊市每股价值 92.35 元，比现价低 9.1%；牛市每股价值 306.70 元，比现价高 202.0%。基准情景的起始增速仍待审核，正式每股价值留空，图里也不补一根基准柱。
 
 ## 中国移动这张图怎么来的
 
@@ -28,6 +28,7 @@ python -m valuation.run --code 600941.SH --asof YYYYMMDD
 - **ETF 轮动。** 每个交易日 14:50 比较创业板 ETF（159915.SZ）、纳指 ETF（513100.SS）和上证指数近 21 个交易日涨幅。创业板或纳指严格领先且涨幅大于 0.1% 时满仓对应 ETF，否则空仓。`etf_momentum_rotation_5d.py` 每 5 个交易日才允许开仓或互换，转空仓仍当天执行。规则在 [策略说明](docs/ptrade/strategy/etf_momentum_rotation.md)。
 - **账户费用。** [config/account.yaml](config/account.yaml) 按账户名记下山西证券、平安证券的本金和佣金。`rate` 留空时按公示上限收费。
 - **交给 PTrade。** `export_book.py` 写出排名清单。`fundamental_low_turnover.py` 做整手调仓和止损；`hs300_tenths_ladder.py` 只交易沪深 300 ETF（510300.SS）。两只 ETF 轮动脚本频率选分钟。终端手册在 [`docs/ptrade/`](docs/ptrade/)。
+- **同花顺公开数据。** [`financial_api/`](financial_api/) 是同花顺金融数据服务（`fuyao.aicubes.cn`）的浅克隆，来源是 [Hithink-Tech-Org/Financial-API](https://github.com/Hithink-Tech-Org/Financial-API)。它提供 A 股行情、财报、估值、特色数据、指数、基金、期货期权、港股新股、资讯，以及全市场日 K 的 Parquet 导出。Key 用 `HITHINK_FINANCE_API_KEY`。现有山西证券取数链路保持不变。能力、实测和接入位置见 [同花顺 Financial-API](docs/financial_api/overview.md)。
 
 ## 命令
 
@@ -40,6 +41,7 @@ python -m backtest.engine --start YYYYMMDD --end YYYYMMDD
 python -m valuation.run --code 600941.SH --asof YYYYMMDD
 python -m ptrade.export_book --asof YYYYMMDD --top 8 --out fundamental_book.json
 python -m backtest.etf_rotation_5d_verify --account 山西证券
+python scripts/probe_financial_api.py
 streamlit run web/app.py
 ```
 

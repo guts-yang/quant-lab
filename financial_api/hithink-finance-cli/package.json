@@ -1,0 +1,68 @@
+{
+  "name": "@hithink-tech/hithink-finance-cli",
+  "version": "0.2.11",
+  "description": "hithink finance CLI for humans, automation, and AI agents",
+  "type": "module",
+  "bin": {
+    "hithink-finance": "./dist/cli/main.js"
+  },
+  "files": [
+    "npm-shrinkwrap.json",
+    "dist",
+    "!dist/**/*.map",
+    "schemas",
+    "migrations",
+    "skills",
+    "scripts/postinstall.mjs",
+    "scripts/update-check.mjs",
+    "README.md",
+    "CHANGELOG.md",
+    "SECURITY.md"
+  ],
+  "scripts": {
+    "build": "node scripts/runtime-build.mjs begin && tsc -p tsconfig.json && node scripts/runtime-build.mjs finish",
+    "generate:contracts": "npm run build && node scripts/generate-contracts.mjs && prettier --write \"schemas/*.json\" \"skills/**/*.md\"",
+    "postinstall": "node scripts/postinstall.mjs",
+    "test": "npm run build && vitest run",
+    "test:built": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --check .",
+    "format:check": "prettier --check .",
+    "format:write": "prettier --write .",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run test:built",
+    "verify:auth-package": "node scripts/verify-auth-package.mjs",
+    "verify:release-package": "node scripts/verify-release-package.mjs",
+    "prepublishOnly": "node scripts/check-license.mjs && npm run verify"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=24.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT",
+  "homepage": "https://fuyao.aicubes.cn/docs/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hithink-Tech-Org/Financial-API.git",
+    "directory": "hithink-finance-cli"
+  },
+  "dependencies": {
+    "@duckdb/node-api": "1.5.4-r.1",
+    "@napi-rs/keyring": "1.3.0",
+    "commander": "15.0.0",
+    "openid-client": "6.8.8",
+    "zod": "4.6.6"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.15.1",
+    "eslint": "10.6.0",
+    "execa": "9.6.1",
+    "prettier": "3.9.4",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.63.0",
+    "vitest": "4.1.10"
+  }
+}

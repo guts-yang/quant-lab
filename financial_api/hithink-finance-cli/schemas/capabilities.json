@@ -1,0 +1,1217 @@
+{
+  "schema_version": "1",
+  "global_options": [
+    {
+      "flags": "--max-rows <count>",
+      "description": "table preview rows; 0 shows all returned rows",
+      "default_value": 20
+    },
+    {
+      "flags": "--columns <fields>",
+      "description": "table fields, comma-separated; * shows all fields"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "auth.login",
+      "command": ["auth", "login"],
+      "description": "Validate, save and activate a global credential",
+      "options": [
+        {
+          "flags": "--method <method>",
+          "choices": ["oauth", "api-key"]
+        },
+        {
+          "flags": "--api-key-stdin"
+        },
+        {
+          "flags": "--background"
+        },
+        {
+          "flags": "--no-browser"
+        },
+        {
+          "flags": "--replace"
+        }
+      ],
+      "source": "authentication"
+    },
+    {
+      "id": "auth.logout",
+      "command": ["auth", "logout"],
+      "description": "End the active session locally, then attempt remote revocation",
+      "options": [
+        {
+          "flags": "--all"
+        }
+      ],
+      "source": "authentication"
+    },
+    {
+      "id": "auth.migrate",
+      "command": ["auth", "migrate"],
+      "description": "Import previous credentials into the shared file",
+      "options": [
+        {
+          "flags": "--legacy-profile <name>"
+        }
+      ],
+      "source": "authentication"
+    },
+    {
+      "id": "auth.status",
+      "command": ["auth", "status"],
+      "description": "Read local connection state without network or writes; exit 0 when connected, 3 otherwise",
+      "options": [],
+      "source": "authentication"
+    },
+    {
+      "id": "auth.use",
+      "command": ["auth", "use"],
+      "description": "Activate a saved credential",
+      "arguments": [
+        {
+          "name": "method",
+          "required": true,
+          "choices": ["oauth", "api-key"]
+        }
+      ],
+      "options": [],
+      "source": "authentication"
+    },
+    {
+      "id": "data.clean",
+      "command": ["data", "clean"],
+      "description": "Local capability data.clean",
+      "source": "local"
+    },
+    {
+      "id": "data.init",
+      "command": ["data", "init"],
+      "description": "Local capability data.init",
+      "source": "local"
+    },
+    {
+      "id": "data.migrate",
+      "command": ["data", "migrate"],
+      "description": "Local capability data.migrate",
+      "source": "local"
+    },
+    {
+      "id": "data.remove",
+      "command": ["data", "remove"],
+      "description": "Local capability data.remove",
+      "source": "local"
+    },
+    {
+      "id": "data.repair",
+      "command": ["data", "repair"],
+      "description": "Local capability data.repair",
+      "source": "local"
+    },
+    {
+      "id": "data.status",
+      "command": ["data", "status"],
+      "description": "Local capability data.status",
+      "source": "local"
+    },
+    {
+      "id": "data.sync",
+      "command": ["data", "sync"],
+      "description": "Local capability data.sync",
+      "source": "local"
+    },
+    {
+      "id": "data.validate",
+      "command": ["data", "validate"],
+      "description": "Local capability data.validate",
+      "source": "local"
+    },
+    {
+      "id": "db.describe",
+      "command": ["db", "describe"],
+      "description": "Local capability db.describe",
+      "source": "local"
+    },
+    {
+      "id": "db.export",
+      "command": ["db", "export"],
+      "description": "Local capability db.export",
+      "source": "local"
+    },
+    {
+      "id": "db.query",
+      "command": ["db", "query"],
+      "description": "Local capability db.query",
+      "source": "local"
+    },
+    {
+      "id": "financials.balance-sheet",
+      "command": ["financials", "balance-sheet"],
+      "endpoint": "/api/a-share/financials/balance-sheets",
+      "method": "GET",
+      "paging": "none",
+      "window": "ten-years",
+      "source": "remote"
+    },
+    {
+      "id": "financials.balance-sheet-batch",
+      "command": ["financials", "balance-sheet-batch"],
+      "endpoint": "/api/a-share/financials/balance-sheets-batch",
+      "method": "GET",
+      "paging": "none",
+      "window": "ten-years",
+      "source": "remote"
+    },
+    {
+      "id": "financials.cash-flow",
+      "command": ["financials", "cash-flow"],
+      "endpoint": "/api/a-share/financials/cash-flow-statements",
+      "method": "GET",
+      "paging": "none",
+      "window": "ten-years",
+      "source": "remote"
+    },
+    {
+      "id": "financials.cash-flow-batch",
+      "command": ["financials", "cash-flow-batch"],
+      "endpoint": "/api/a-share/financials/cash-flow-statements-batch",
+      "method": "GET",
+      "paging": "none",
+      "window": "ten-years",
+      "source": "remote"
+    },
+    {
+      "id": "financials.income",
+      "command": ["financials", "income"],
+      "endpoint": "/api/a-share/financials/income-statements",
+      "method": "GET",
+      "paging": "none",
+      "window": "ten-years",
+      "source": "remote"
+    },
+    {
+      "id": "financials.income-batch",
+      "command": ["financials", "income-batch"],
+      "endpoint": "/api/a-share/financials/income-statements-batch",
+      "method": "GET",
+      "paging": "none",
+      "window": "ten-years",
+      "source": "remote"
+    },
+    {
+      "id": "financials.indicators",
+      "command": ["financials", "indicators"],
+      "endpoint": "/api/a-share/financials/indicators",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.asset-allocation",
+      "command": ["fund", "asset-allocation"],
+      "endpoint": "/api/fund/portfolio/asset-allocation",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.backtest-indicators",
+      "command": ["fund", "backtest-indicators"],
+      "endpoint": "/api/fund/backtest/indicators",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.backtest-result",
+      "command": ["fund", "backtest-result"],
+      "endpoint": "/api/fund/backtest/result",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.balance-sheets",
+      "command": ["fund", "balance-sheets"],
+      "endpoint": "/api/fund/financials/balance-sheets",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.bond-history",
+      "command": ["fund", "bond-history"],
+      "endpoint": "/api/fund/portfolio/bond-history",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.bond-report-dates",
+      "command": ["fund", "bond-report-dates"],
+      "endpoint": "/api/fund/portfolio/bond-report-dates",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.company-detail",
+      "command": ["fund", "company-detail"],
+      "endpoint": "/api/fund/companies/detail",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.diagnostics",
+      "command": ["fund", "diagnostics"],
+      "endpoint": "/api/fund/diagnostics/detail",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.dividends",
+      "command": ["fund", "dividends"],
+      "endpoint": "/api/fund/corporate-actions/dividends",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.drawdowns",
+      "command": ["fund", "drawdowns"],
+      "endpoint": "/api/fund/performance/drawdowns",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.financial-indicators",
+      "command": ["fund", "financial-indicators"],
+      "endpoint": "/api/fund/financials/indicators",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.history",
+      "command": ["fund", "history"],
+      "endpoint": "/api/fund/market/historical",
+      "method": "GET",
+      "paging": "none",
+      "window": "five-years",
+      "source": "remote"
+    },
+    {
+      "id": "fund.history-batch",
+      "command": ["fund", "history-batch"],
+      "endpoint": "/api/fund/market/historical-batch",
+      "method": "GET",
+      "paging": "none",
+      "window": "five-years",
+      "source": "remote"
+    },
+    {
+      "id": "fund.holders",
+      "command": ["fund", "holders"],
+      "endpoint": "/api/fund/holders/detail",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.holdings",
+      "command": ["fund", "holdings"],
+      "endpoint": "/api/fund/portfolio/holdings",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.income-statements",
+      "command": ["fund", "income-statements"],
+      "endpoint": "/api/fund/financials/income-statements",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.indicators-history",
+      "command": ["fund", "indicators-history"],
+      "endpoint": "/api/fund/performance/indicators-historical",
+      "method": "GET",
+      "paging": "none",
+      "window": "five-years",
+      "source": "remote"
+    },
+    {
+      "id": "fund.indicators-line",
+      "command": ["fund", "indicators-line"],
+      "endpoint": "/api/fund/indicators/line",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.indicators-table",
+      "command": ["fund", "indicators-table"],
+      "endpoint": "/api/fund/indicators/table",
+      "method": "GET",
+      "paging": "json",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.industry-allocation",
+      "command": ["fund", "industry-allocation"],
+      "endpoint": "/api/fund/portfolio/industry-allocation",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.manager-detail",
+      "command": ["fund", "manager-detail"],
+      "endpoint": "/api/fund/managers/detail",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.manager-experience",
+      "command": ["fund", "manager-experience"],
+      "endpoint": "/api/fund/managers/experience",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.manager-performance",
+      "command": ["fund", "manager-performance"],
+      "endpoint": "/api/fund/managers/performance",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.manager-style",
+      "command": ["fund", "manager-style"],
+      "endpoint": "/api/fund/managers/investment-style",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.nav",
+      "command": ["fund", "nav"],
+      "endpoint": "/api/fund/performance/nav",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.nav-snapshot",
+      "command": ["fund", "nav-snapshot"],
+      "endpoint": "/api/fund/performance/nav-snapshot",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.news",
+      "command": ["fund", "news"],
+      "endpoint": "/api/fund/news/article-list",
+      "method": "GET",
+      "paging": "offset",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.offerings",
+      "command": ["fund", "offerings"],
+      "endpoint": "/api/fund/offerings/list",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.profile",
+      "command": ["fund", "profile"],
+      "endpoint": "/api/fund/profile/detail",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.quota-list",
+      "command": ["fund", "quota-list"],
+      "endpoint": "/api/fund/quota/list",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.quota-summary",
+      "command": ["fund", "quota-summary"],
+      "endpoint": "/api/fund/quota/summary",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.returns",
+      "command": ["fund", "returns"],
+      "endpoint": "/api/fund/performance/returns",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.snapshot",
+      "command": ["fund", "snapshot"],
+      "endpoint": "/api/fund/market/snapshot",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.stock-history",
+      "command": ["fund", "stock-history"],
+      "endpoint": "/api/fund/portfolio/stock-history",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.stock-report-dates",
+      "command": ["fund", "stock-report-dates"],
+      "endpoint": "/api/fund/portfolio/stock-report-dates",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "fund.top-holders",
+      "command": ["fund", "top-holders"],
+      "endpoint": "/api/fund/holders/top",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.basis-history",
+      "command": ["futures", "basis-history"],
+      "endpoint": "/api/futures/basis/historical",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.commodity-indexes",
+      "command": ["futures", "commodity-indexes"],
+      "endpoint": "/api/futures/contracts/commodity-index-list",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.company-variety-positions",
+      "command": ["futures", "company-variety-positions"],
+      "endpoint": "/api/futures/positions/company-variety-daily",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.contract-detail",
+      "command": ["futures", "contract-detail"],
+      "endpoint": "/api/futures/contracts/detail",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.contract-position-history",
+      "command": ["futures", "contract-position-history"],
+      "endpoint": "/api/futures/positions/contract-historical",
+      "method": "GET",
+      "paging": "none",
+      "window": "one-year",
+      "source": "remote"
+    },
+    {
+      "id": "futures.contract-positions",
+      "command": ["futures", "contract-positions"],
+      "endpoint": "/api/futures/positions/contract-daily",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.contracts",
+      "command": ["futures", "contracts"],
+      "endpoint": "/api/futures/contracts/list",
+      "method": "GET",
+      "paging": "offset",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.daily",
+      "command": ["futures", "daily"],
+      "endpoint": "/api/futures/prices/daily",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.intraday",
+      "command": ["futures", "intraday"],
+      "endpoint": "/api/futures/prices/intraday",
+      "method": "GET",
+      "paging": "none",
+      "window": "today-only",
+      "source": "remote"
+    },
+    {
+      "id": "futures.latest-basis",
+      "command": ["futures", "latest-basis"],
+      "endpoint": "/api/futures/basis/main-continuous-latest",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.main",
+      "command": ["futures", "main"],
+      "endpoint": "/api/futures/contracts/main-list",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.main-continuous",
+      "command": ["futures", "main-continuous"],
+      "endpoint": "/api/futures/contracts/main-continuous-list",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.position-companies",
+      "command": ["futures", "position-companies"],
+      "endpoint": "/api/futures/positions/company-list",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.secondary-main",
+      "command": ["futures", "secondary-main"],
+      "endpoint": "/api/futures/contracts/secondary-main-list",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.session-timeline",
+      "command": ["futures", "session-timeline"],
+      "endpoint": "/api/futures/calendar/session-timeline",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.trading-schedule",
+      "command": ["futures", "trading-schedule"],
+      "endpoint": "/api/futures/calendar/trading-schedule",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.varieties",
+      "command": ["futures", "varieties"],
+      "endpoint": "/api/futures/varieties/list",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.variety-plates",
+      "command": ["futures", "variety-plates"],
+      "endpoint": "/api/futures/variety-plates/list",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.variety-positions",
+      "command": ["futures", "variety-positions"],
+      "endpoint": "/api/futures/positions/variety-daily",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "futures.warehouse-receipts",
+      "command": ["futures", "warehouse-receipts"],
+      "endpoint": "/api/futures/warehouse-receipts/historical",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "index.catalog",
+      "command": ["index", "catalog"],
+      "endpoint": "/api/a-share-index/catalog/ths-index-list",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "index.constituents",
+      "command": ["index", "constituents"],
+      "endpoint": "/api/a-share-index/constituents/ths-stock-list",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "index.history",
+      "command": ["index", "history"],
+      "endpoint": "/api/a-share-index/prices/historical",
+      "method": "GET",
+      "paging": "none",
+      "window": "five-years",
+      "source": "remote"
+    },
+    {
+      "id": "index.history-batch",
+      "command": ["index", "history-batch"],
+      "endpoint": "/api/a-share-index/prices/historical-batch",
+      "method": "GET",
+      "paging": "none",
+      "window": "five-years",
+      "source": "remote"
+    },
+    {
+      "id": "index.snapshot",
+      "command": ["index", "snapshot"],
+      "endpoint": "/api/a-share-index/prices/snapshot",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "ipo.a-share-calendar",
+      "command": ["ipo", "a-share-calendar"],
+      "endpoint": "/api/a-share/ipo/calendar-list",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "ipo.hk-applications",
+      "command": ["ipo", "hk-applications"],
+      "endpoint": "/api/hk-share/ipo/application-list",
+      "method": "GET",
+      "paging": "page",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "ipo.hk-calendar",
+      "command": ["ipo", "hk-calendar"],
+      "endpoint": "/api/hk-share/ipo/calendar-list",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "ipo.hk-issue-detail",
+      "command": ["ipo", "hk-issue-detail"],
+      "endpoint": "/api/hk-share/ipo/issue-detail",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "market.adjustment-factors",
+      "command": ["market", "adjustment-factors"],
+      "description": "Local capability market.adjustment-factors",
+      "source": "local"
+    },
+    {
+      "id": "market.auction-benchmark",
+      "command": ["market", "auction-benchmark"],
+      "endpoint": "/api/a-share/auction/short-term-benchmark",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "market.auction-snapshot",
+      "command": ["market", "auction-snapshot"],
+      "endpoint": "/api/a-share/auction/snapshot",
+      "method": "GET",
+      "paging": "none",
+      "window": "today-only",
+      "source": "remote"
+    },
+    {
+      "id": "market.calendar",
+      "command": ["market", "calendar"],
+      "endpoint": "/api/a-share/calendar/trading-days",
+      "method": "GET",
+      "paging": "none",
+      "window": "one-year",
+      "source": "remote"
+    },
+    {
+      "id": "market.corporate-actions",
+      "command": ["market", "corporate-actions"],
+      "endpoint": "/api/a-share/corporate-actions/adjustment-factors",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "market.history",
+      "command": ["market", "history"],
+      "endpoint": "/api/a-share/prices/historical",
+      "method": "GET",
+      "paging": "none",
+      "window": "ten-years",
+      "source": "remote"
+    },
+    {
+      "id": "market.history-batch",
+      "command": ["market", "history-batch"],
+      "endpoint": "/api/a-share/prices/historical-batch",
+      "method": "GET",
+      "paging": "none",
+      "window": "ten-years",
+      "source": "remote"
+    },
+    {
+      "id": "market.panel",
+      "command": ["market", "panel"],
+      "description": "Local capability market.panel",
+      "source": "local"
+    },
+    {
+      "id": "market.snapshot",
+      "command": ["market", "snapshot"],
+      "endpoint": "/api/a-share/prices/snapshot",
+      "method": "GET",
+      "paging": "offset",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "news.anomaly-analysis",
+      "command": ["news", "anomaly-analysis"],
+      "endpoint": "/api/news/anomaly/analysis",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "news.article-detail",
+      "command": ["news", "article-detail"],
+      "endpoint": "/api/news/article/detail",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "news.flash-list",
+      "command": ["news", "flash-list"],
+      "endpoint": "/api/news/flash/list",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "news.flash-refresh",
+      "command": ["news", "flash-refresh"],
+      "endpoint": "/api/news/flash/refresh",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "news.notice-detail",
+      "command": ["news", "notice-detail"],
+      "endpoint": "/api/news/notice/detail",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "news.notice-list",
+      "command": ["news", "notice-list"],
+      "endpoint": "/api/news/notice/list",
+      "method": "GET",
+      "paging": "offset",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "news.stock-timeline-list",
+      "command": ["news", "stock-timeline-list"],
+      "endpoint": "/api/news/stock/timeline-list",
+      "method": "GET",
+      "paging": "offset",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "news.topic-hot-list",
+      "command": ["news", "topic-hot-list"],
+      "endpoint": "/api/news/topic/hot-list",
+      "method": "GET",
+      "paging": "offset",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "options.contract-detail",
+      "command": ["options", "contract-detail"],
+      "endpoint": "/api/options/contracts/detail",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "options.contracts",
+      "command": ["options", "contracts"],
+      "endpoint": "/api/options/contracts/list",
+      "method": "GET",
+      "paging": "offset",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "options.daily",
+      "command": ["options", "daily"],
+      "endpoint": "/api/options/prices/daily",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "options.intraday",
+      "command": ["options", "intraday"],
+      "endpoint": "/api/options/prices/intraday",
+      "method": "GET",
+      "paging": "none",
+      "window": "today-only",
+      "source": "remote"
+    },
+    {
+      "id": "options.session-timeline",
+      "command": ["options", "session-timeline"],
+      "endpoint": "/api/options/calendar/session-timeline",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "options.varieties",
+      "command": ["options", "varieties"],
+      "endpoint": "/api/options/varieties/list",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "skills.remove",
+      "command": ["skills", "remove"],
+      "description": "Local capability skills.remove",
+      "source": "local"
+    },
+    {
+      "id": "skills.status",
+      "command": ["skills", "status"],
+      "description": "Local capability skills.status",
+      "source": "local"
+    },
+    {
+      "id": "skills.sync",
+      "command": ["skills", "sync"],
+      "description": "Local capability skills.sync",
+      "source": "local"
+    },
+    {
+      "id": "special.abnormal-monitor",
+      "command": ["special", "abnormal-monitor"],
+      "endpoint": "/api/a-share/special-data/abnormal-monitor-list",
+      "method": "GET",
+      "paging": "page",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "special.anomaly-list",
+      "command": ["special", "anomaly-list"],
+      "endpoint": "/api/a-share/special-data/anomaly-analysis-list",
+      "method": "GET",
+      "paging": "none",
+      "window": "today-only",
+      "source": "remote"
+    },
+    {
+      "id": "special.anomaly-stock",
+      "command": ["special", "anomaly-stock"],
+      "endpoint": "/api/a-share/special-data/anomaly-analysis-stock",
+      "method": "GET",
+      "paging": "none",
+      "window": "today-only",
+      "source": "remote"
+    },
+    {
+      "id": "special.auction-opportunities",
+      "command": ["special", "auction-opportunities"],
+      "endpoint": "/api/a-share/special-data/auction-stock-opportunities",
+      "method": "GET",
+      "paging": "page",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "special.auction-opportunity-dates",
+      "command": ["special", "auction-opportunity-dates"],
+      "endpoint": "/api/a-share/special-data/auction-opportunity-dates",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "special.dragon-tiger",
+      "command": ["special", "dragon-tiger"],
+      "endpoint": "/api/a-share/special-data/dragon-tiger-list",
+      "method": "GET",
+      "paging": "none",
+      "window": "one-year",
+      "source": "remote"
+    },
+    {
+      "id": "special.dragon-tiger-department-classic-record",
+      "command": ["special", "dragon-tiger-department-classic-record"],
+      "endpoint": "/api/a-share/special-data/dragon-tiger-department-classic-record",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "special.dragon-tiger-department-history",
+      "command": ["special", "dragon-tiger-department-history"],
+      "endpoint": "/api/a-share/special-data/dragon-tiger-department-history",
+      "method": "GET",
+      "paging": "page",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "special.dragon-tiger-stock-institution",
+      "command": ["special", "dragon-tiger-stock-institution"],
+      "endpoint": "/api/a-share/special-data/dragon-tiger-stock-institution",
+      "method": "GET",
+      "paging": "none",
+      "window": "one-year",
+      "source": "remote"
+    },
+    {
+      "id": "special.hot-stock",
+      "command": ["special", "hot-stock"],
+      "endpoint": "/api/a-share/special-data/hot-stock-list",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "special.hot-stock-history",
+      "command": ["special", "hot-stock-history"],
+      "endpoint": "/api/a-share/special-data/hot-stock-list-history",
+      "method": "GET",
+      "paging": "none",
+      "window": "one-year",
+      "source": "remote"
+    },
+    {
+      "id": "special.hot-stock-trend",
+      "command": ["special", "hot-stock-trend"],
+      "endpoint": "/api/a-share/special-data/hot-stock-rank-trend",
+      "method": "GET",
+      "paging": "none",
+      "window": "one-year",
+      "source": "remote"
+    },
+    {
+      "id": "special.limit-break-pool",
+      "command": ["special", "limit-break-pool"],
+      "endpoint": "/api/a-share/special-data/limit-break-pool",
+      "method": "GET",
+      "paging": "page",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "special.limit-down-pool",
+      "command": ["special", "limit-down-pool"],
+      "endpoint": "/api/a-share/special-data/limit-down-pool",
+      "method": "GET",
+      "paging": "page",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "special.limit-up-ladder",
+      "command": ["special", "limit-up-ladder"],
+      "endpoint": "/api/a-share/special-data/limit-up-ladder",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "special.limit-up-pool",
+      "command": ["special", "limit-up-pool"],
+      "endpoint": "/api/a-share/special-data/limit-up-pool",
+      "method": "GET",
+      "paging": "page",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "special.limit-up-statistics",
+      "command": ["special", "limit-up-statistics"],
+      "endpoint": "/api/a-share/special-data/limit-up-statistics",
+      "method": "GET",
+      "paging": "none",
+      "window": "one-year",
+      "source": "remote"
+    },
+    {
+      "id": "special.skyrocket",
+      "command": ["special", "skyrocket"],
+      "endpoint": "/api/a-share/special-data/skyrocket-list",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "symbol.list",
+      "command": ["symbol", "list"],
+      "endpoint": "/api/meta/tickers/list",
+      "method": "GET",
+      "paging": "offset",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "symbol.search",
+      "command": ["symbol", "search"],
+      "endpoint": "/api/meta/tickers/search",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "valuation.snapshot",
+      "command": ["valuation", "snapshot"],
+      "endpoint": "/api/a-share/valuations/snapshot",
+      "method": "GET",
+      "paging": "none",
+      "window": "none",
+      "source": "remote"
+    },
+    {
+      "id": "worker.status",
+      "command": ["worker", "status"],
+      "description": "Local capability worker.status",
+      "source": "local"
+    },
+    {
+      "id": "worker.stop",
+      "command": ["worker", "stop"],
+      "description": "Local capability worker.stop",
+      "source": "local"
+    }
+  ]
+}

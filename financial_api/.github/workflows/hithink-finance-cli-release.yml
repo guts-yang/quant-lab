@@ -1,0 +1,107 @@
+name: hithink-finance-cli release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing v-prefixed tag to republish or recover
+        required: true
+        type: string
+jobs:
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: npm-production
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: hithink-finance-cli
+    env:
+      HITHINK_FINANCE_RELEASE_TOOL_DIR: /usr/bin
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Verify immutable tag and package version
+        run: node scripts/validate-release.mjs ref
+      - name: Check publication state
+        id: state
+        shell: bash
+        run: |
+          npm view @hithink-tech/hithink-finance-cli versions --registry https://registry.npmjs.org --json > registry-versions.json
+          node scripts/validate-release.mjs registry registry-versions.json >> "$GITHUB_OUTPUT"
+      - name: Reuse successful validation for this SHA
+        if: steps.state.outputs.published != 'true'
+        id: validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/hithink-finance-cli-ci.yml/runs" \
+            -f head_sha="$GITHUB_SHA" -f branch=main -f event=push -f status=success -F per_page=1 > validation-run.json
+          node scripts/validate-release.mjs ci validation-run.json >> "$GITHUB_OUTPUT"
+      - name: Download the verified main artifact
+        if: steps.state.outputs.published != 'true'
+        id: download
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.validation.outputs.artifact_name }}
+          path: ${{ runner.temp }}/hithink-finance-release/
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.validation.outputs.run_id }}
+      - name: Report an unavailable release artifact
+        if: failure() && steps.download.outcome == 'failure'
+        env:
+          VALIDATION_RUN_ID: ${{ steps.validation.outputs.run_id }}
+        run: echo "::error::Release artifact unavailable. Re-run main push run $VALIDATION_RUN_ID for this exact SHA, then retry this tag."
+      - name: Verify the downloaded package identity and integrity
+        if: steps.state.outputs.published != 'true'
+        id: package
+        env:
+          VALIDATION_RUN_ID: ${{ steps.validation.outputs.run_id }}
+          VALIDATION_RUN_ATTEMPT: ${{ steps.validation.outputs.run_attempt }}
+        run: node scripts/validate-release.mjs artifact "$RUNNER_TEMP/hithink-finance-release" >> "$GITHUB_OUTPUT"
+      - name: Publish once with provenance
+        if: steps.state.outputs.published != 'true'
+        env:
+          RELEASE_TARBALL: ${{ steps.package.outputs.tarball }}
+        shell: bash
+        run: |
+          npm publish "$RELEASE_TARBALL" --ignore-scripts --provenance --access public --tag ${{ contains(inputs.tag || github.ref_name, '-') && 'next' || 'latest' }}
+  release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Create GitHub Release after npm publication
+        shell: bash
+        run: |
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            echo "GitHub Release $RELEASE_TAG already exists."
+          elif [[ "$RELEASE_TAG" == *-* ]]; then
+            gh release create "$RELEASE_TAG" \
+              --title "同花顺金融数据服务 $RELEASE_TAG" \
+              --generate-notes \
+              --prerelease
+          else
+            gh release create "$RELEASE_TAG" \
+              --title "同花顺金融数据服务 $RELEASE_TAG" \
+              --generate-notes \
+              --latest
+          fi
