@@ -12,7 +12,9 @@ import pandas as pd
 import streamlit as st
 
 _HERE = str(Path(__file__).resolve().parent)
-sys.path[:] = [path for path in sys.path if path != _HERE]
+_ROOT = str(Path(__file__).resolve().parent.parent)
+sys.path[:] = [path for path in sys.path if path not in {_HERE, _ROOT}]
+sys.path.insert(0, _ROOT)
 sys.path.insert(0, _HERE)
 
 from chains import available_chains, available_segments, matches
