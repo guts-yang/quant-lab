@@ -39,7 +39,6 @@ from pulseN.planner import calculate_plan_risk, prefill_plan_from_structure
 from pulseN.providers import (
     PRESET_SYMBOLS,
     FuyaoMarketProvider,
-    MockMarketProvider,
     has_fuyao_credentials,
 )
 from pulseN.rules import RuleEngine, default_rule_definitions
@@ -49,17 +48,15 @@ _ADJUST_LABELS = {"forward": "前复权", "none": "不复权", "backward": "后�
 _WINDOW_OPTIONS = {"近 3 个月": 100, "近 6 个月": 180, "近 1 年": 365}
 
 
-def _get_provider(use_mock_only: bool):
-    if use_mock_only:
-        return MockMarketProvider()
-    return FuyaoMarketProvider(fallback_to_mock=True)
+def _get_provider() -> FuyaoMarketProvider:
+    return FuyaoMarketProvider()
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def _cached_bars(symbol: str, window_days: int, adjust: str, use_mock_only: bool, nonce: int):
-    provider = _get_provider(use_mock_only)
+def _cached_bars(symbol: str, window_days: int, adjust: str, nonce: int):
+    provider = _get_provider()
     stock_res = provider.get_daily_bars(
-        symbol, window_days=window_days, adjust=adjust, force_refresh=nonce > 0
+        symbol, window_days=window_days, adjust=adjust, force_refresh=nonce > 0, include_snapshot=True
     )
     index_res = provider.get_index_daily_bars(
         "000300.SH", window_days=window_days, force_refresh=nonce > 0
@@ -68,9 +65,9 @@ def _cached_bars(symbol: str, window_days: int, adjust: str, use_mock_only: bool
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def _cached_sentiment(use_mock_only: bool, nonce: int):
+def _cached_sentiment(nonce: int):
     del nonce
-    provider = _get_provider(use_mock_only)
+    provider = _get_provider()
     return provider.get_market_sentiment()
 
 
@@ -197,7 +194,7 @@ def render_pulsen_board() -> None:
     has_key = has_fuyao_credentials()
 
     # 顶部控制栏
-    c1, c2, c3, c4, c5 = st.columns([2.2, 1.4, 1.2, 1.3, 1.1])
+    c1, c2, c3, c4 = st.columns([2.4, 1.5, 1.2, 1.2])
     preset_labels = {code: f"{code} {name}" for code, name in PRESET_SYMBOLS}
     with c1:
         custom_query = st.text_input("代码或名称检索（同花顺 Financial-API）", placeholder="例如 600519 或 比亚迪", key="pulsen_query")
@@ -217,13 +214,14 @@ def render_pulsen_board() -> None:
             format_func=lambda k: _ADJUST_LABELS[k],
             key="pulsen_adjust",
         )
-    with c5:
-        use_mock_only = st.toggle("离线 Mock", value=not has_key, key="pulsen_mock_toggle")
+
+    if not has_key:
+        st.error("未检测到 HITHINK_FINANCE_API_KEY。请在仓库根 .env 或环境变量中配置同花顺 API Key 后刷新。")
 
     active_symbol = selected_code
     active_name = dict(PRESET_SYMBOLS).get(selected_code, selected_code)
     if custom_query.strip():
-        provider = _get_provider(use_mock_only)
+        provider = _get_provider()
         hits = provider.search_symbols(custom_query.strip(), limit=8)
         if hits:
             hit_map = {h["ts_code"]: f"{h['ts_code']} {h['name']}" for h in hits}
@@ -238,21 +236,21 @@ def render_pulsen_board() -> None:
             st.warning("未检索到匹配标的，继续使用预设标的。")
 
     nonce = st.session_state.get("pulsen_refresh_nonce", 0)
-    if st.button("刷新行情与情绪", key="pulsen_refresh_btn"):
+    if st.button("刷新实时行情与情绪", key="pulsen_refresh_btn"):
         nonce += 1
         st.session_state["pulsen_refresh_nonce"] = nonce
 
     stock_res, index_res = _cached_bars(
-        active_symbol, _WINDOW_OPTIONS[window_label], adjust, use_mock_only, nonce
+        active_symbol, _WINDOW_OPTIONS[window_label], adjust, nonce
     )
-    sentiment = _cached_sentiment(use_mock_only, nonce)
+    sentiment = _cached_sentiment(nonce)
 
     # 数据源状态明确披露
     status_text = PROVIDER_STATUS_LABELS.get(stock_res.status, stock_res.status.value)
-    if stock_res.status in (ProviderStatus.MOCK, ProviderStatus.OFFLINE):
-        st.warning(
-            f"数据源状态：**{status_text}**（{stock_res.source_label}）| 数据截至：{stock_res.data_timestamp or '无'}"
-            + (f" | 说明：{stock_res.message}" if stock_res.message else "")
+    if stock_res.status == ProviderStatus.OFFLINE:
+        st.error(
+            f"数据源状态：**{status_text}**（{stock_res.source_label}）"
+            + (f" | 原因：{stock_res.message}" if stock_res.message else "")
         )
     else:
         st.info(

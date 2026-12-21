@@ -25,7 +25,6 @@ BAR_COLUMNS = ["ts_code", "trade_date", "open", "high", "low", "close", "volume"
 class ProviderStatus(str, Enum):
     ONLINE = "ONLINE"
     CACHE = "CACHE"
-    MOCK = "MOCK"
     DELAYED = "DELAYED"
     OFFLINE = "OFFLINE"
 
@@ -33,7 +32,6 @@ class ProviderStatus(str, Enum):
 PROVIDER_STATUS_LABELS: dict[ProviderStatus, str] = {
     ProviderStatus.ONLINE: "同花顺在线",
     ProviderStatus.CACHE: "本地缓存",
-    ProviderStatus.MOCK: "Mock 示例数据",
     ProviderStatus.DELAYED: "数据延迟",
     ProviderStatus.OFFLINE: "离线",
 }

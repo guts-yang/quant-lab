@@ -1,4 +1,4 @@
-"""PulseN 后端算法与存储离线测试（不访问网络）。"""
+"""PulseN 后端算法与存储离线测试（不访问网络；所有上游字段与同花顺真实响应对齐）。"""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from pulseN.models import (
     RULE_ENGINE_VERSION,
     EventSeverity,
     ExecutionState,
+    MarketSentiment,
     PlanStatus,
     ProviderStatus,
     StopLossType,
@@ -24,7 +25,7 @@ from pulseN.models import (
 )
 from pulseN.n_structure import detect_n_structure
 from pulseN.planner import calculate_plan_risk
-from pulseN.providers import FuyaoMarketProvider, MockMarketProvider, ReadOnlyTradeProvider
+from pulseN.providers import FuyaoMarketProvider, ReadOnlyTradeProvider
 from pulseN.rules import RuleEngine, mark_event_state
 from pulseN.storage import PulseNStorage
 
@@ -72,7 +73,7 @@ def test_normalization_and_safety_boundaries():
         trade_provider.submit_order("600519.SH", "BUY", 100)
 
 
-def test_fuyao_provider_normalizes_upstream_response(tmp_path: Path):
+def test_fuyao_provider_normalizes_real_upstream_schema(tmp_path: Path):
     class _StubFuyaoClient:
         def tickers_search(self, q, asset_type=None, limit=10):
             return [{"thscode": "600519.SH", "name": "贵州茅台", "exchange": "SH"}]
@@ -80,13 +81,27 @@ def test_fuyao_provider_normalizes_upstream_response(tmp_path: Path):
         def prices_historical(self, thscode, start_ms, end_ms, interval="1d", adjust="forward"):
             return [
                 {
-                    "date_ms": 1765987200000,  # 2025-12-18 CST
+                    "date_ms": 1765987200000,
                     "open_price": 1500.0,
                     "high_price": 1530.0,
                     "low_price": 1490.0,
                     "close_price": 1520.0,
                     "volume": 20000,
                     "turnover": 30000000.0,
+                }
+            ]
+
+        def prices_snapshot(self, thscodes):
+            return [
+                {
+                    "thscode": "600519.SH",
+                    "last_price": 1505.03,
+                    "open_price": 1517.17,
+                    "high_price": 1526.5,
+                    "low_price": 1492.1,
+                    "prev_price": 1516.44,
+                    "volume": 2559031,
+                    "turnover": 3859601000,
                 }
             ]
 
@@ -105,12 +120,18 @@ def test_fuyao_provider_normalizes_upstream_response(tmp_path: Path):
 
         def special_data_limit_up_statistics(self, date=None):
             return {
-                "trade_date": "2026-12-18",
-                "limit_up_count": 68,
-                "limit_down_count": 5,
-                "limit_break_count": 12,
-                "max_consecutive_boards": 6,
+                "trade_date": "2026-12-21",
+                "limit_up_stock_count": 80,
+                "open_stock_count": 28,
+                "seal_rate": 0.7407,
+                "exact_boards": [
+                    {"board_num": 4, "stock_count": 1},
+                    {"board_num": 3, "stock_count": 5},
+                ],
             }
+
+        def special_data_limit_down_pool(self, *, date_ms=None, page=1, size=1):
+            return {"pagination": {"total": 18, "pages": 18, "size": 1, "page": 1}, "item": []}
 
         def index_prices_snapshot(self, thscodes):
             return [{"thscode": "000300.SH", "last_price": 4040.0, "prev_price": 4000.0}]
@@ -123,10 +144,10 @@ def test_fuyao_provider_normalizes_upstream_response(tmp_path: Path):
     hits = provider.search_symbols("600519")
     assert hits[0]["ts_code"] == "600519.SH"
 
-    bars_res = provider.get_daily_bars("600519.SH", window_days=30, adjust="qfq")
+    bars_res = provider.get_daily_bars("600519.SH", window_days=30, adjust="qfq", include_snapshot=True)
     assert bars_res.status == ProviderStatus.ONLINE
-    assert len(bars_res.bars) == 1
-    assert bars_res.bars.iloc[0]["close"] == 1520.0
+    assert len(bars_res.bars) == 2  # 历史 1 根 + 当日实时快照合并 1 根
+    assert bars_res.bars.iloc[-1]["close"] == 1505.03
 
     # 二次读取命中本地缓存
     cached_res = provider.get_daily_bars("600519.SH", window_days=30, adjust="qfq")
@@ -134,23 +155,52 @@ def test_fuyao_provider_normalizes_upstream_response(tmp_path: Path):
 
     sentiment = provider.get_market_sentiment()
     assert sentiment.status == ProviderStatus.ONLINE
-    assert sentiment.limit_up_count == 68
+    assert sentiment.limit_up_count == 80
+    assert sentiment.limit_down_count == 18
+    assert sentiment.limit_break_count == 28
+    assert sentiment.max_lianban == 4
     assert sentiment.regime == "进攻"
 
 
-def test_n_structure_detection_on_mock_bars():
-    mock = MockMarketProvider()
-    stock = mock.get_daily_bars("600519.SH", window_days=180)
-    bench = mock.get_index_daily_bars("000300.SH", window_days=180)
-    struct = detect_n_structure(stock.bars, benchmark_bars=bench.bars)
+def test_fuyao_provider_returns_offline_never_mock_on_error(tmp_path: Path):
+    class _FailingClient:
+        def prices_historical(self, *args, **kwargs):
+            raise RuntimeError("network timeout")
+
+        def special_data_limit_up_statistics(self, *args, **kwargs):
+            raise RuntimeError("network timeout")
+
+    provider = FuyaoMarketProvider(
+        cache_dir=tmp_path / "cache",
+        min_interval_seconds=0.0,
+        client_module=_FailingClient(),
+    )
+    res = provider.get_daily_bars("600519.SH", window_days=30)
+    assert res.status == ProviderStatus.OFFLINE
+    assert res.bars.empty
+    assert "network timeout" in res.message
+
+    sent = provider.get_market_sentiment()
+    assert sent.status == ProviderStatus.OFFLINE
+    assert sent.regime == "离线"
+
+
+def test_n_structure_detection_on_n_wave():
+    # A(20) -> B(28) -> C(24) -> D(30) 标准 N 字波段
+    wave = (
+        [21.0, 20.8, 20.4, 20.0, 20.5, 21.2, 22.0, 23.0, 24.5, 26.0, 27.2, 28.0, 27.5, 26.6, 25.8, 24.8, 24.0, 24.4, 25.2, 26.3, 27.4, 28.6, 29.4, 30.0]
+    )
+    bench = [3800.0 + i * 2.0 for i in range(len(wave))]
+    bars = _make_bars(wave)
+    bench_bars = _make_bars(bench, symbol="000300.SH")
+    struct = detect_n_structure(bars, benchmark_bars=bench_bars)
 
     assert struct.symbol == "600519.SH"
     assert struct.n_low is not None and struct.n_high is not None
     assert struct.n_high > struct.n_low
     assert struct.relay_price is not None
-    assert struct.support_price is not None
-    assert struct.resistance_price is not None
-    assert struct.relative_strength is not None
+    assert struct.trend_stage == "N字突破主升"
+    assert struct.relative_strength is not None and struct.relative_strength > 0
 
 
 def test_plan_risk_calculator():
@@ -169,7 +219,6 @@ def test_plan_risk_calculator():
     assert metrics.risk_per_share == 10.0
     assert metrics.stop_distance_pct == 0.05
     assert metrics.risk_reward_ratio == 2.5
-    # 单笔最大亏损 2000 / 10 = 200 股，同时受 50% 仓位(250股 -> 200股)约束
     assert metrics.max_shares == 200
     assert metrics.max_loss_amount == 2000.0
     assert metrics.max_position_amount == 40000.0
@@ -179,7 +228,6 @@ def test_plan_risk_calculator():
 
 
 def test_rule_engine_golden_dynamic_stops_and_priority_merge():
-    # 构造 30 根 K 线：前 25 根在 100 附近震荡，最后 5 根连续低点下移并跌破支撑 95
     closes = [100.0 + (i % 3) * 0.5 for i in range(25)] + [98.0, 96.5, 95.2, 93.0, 90.0]
     lows = [c - 1.0 for c in closes[:25]] + [97.0, 95.5, 94.0, 92.0, 89.0]
     bars = _make_bars(closes, lows=lows)
@@ -197,7 +245,6 @@ def test_rule_engine_golden_dynamic_stops_and_priority_merge():
     )
     engine = RuleEngine()
 
-    # 1. 关闭合并：应同时触发硬底线(100->90 * 300股 = 3000 >= 2000)、左侧止损(90 < 95)与惯性止损(连续3日低点下移且低于MA10)
     raw_events = engine.evaluate(
         bars, struct, plan=plan, position_shares=300, account_drawdown_pct=0.09, merge_by_priority=False
     )
@@ -205,7 +252,6 @@ def test_rule_engine_golden_dynamic_stops_and_priority_merge():
     assert {"STOP_HARD_FLOOR", "STOP_LEFT_SIDE", "STOP_INERTIA"}.issubset(raw_ids)
     assert all(e.execution_state == ExecutionState.SUGGESTED for e in raw_events)
 
-    # 2. 开启风险优先级合并：多条止损只输出 1 条最高优先级的 STOP_HARD_FLOOR，并在 merged_rule_ids 中保留来源
     merged_events = engine.evaluate(
         bars, struct, plan=plan, position_shares=300, account_drawdown_pct=0.09, merge_by_priority=True
     )
@@ -215,14 +261,12 @@ def test_rule_engine_golden_dynamic_stops_and_priority_merge():
     assert stop_merged[0].severity == EventSeverity.MANUAL_CONFIRM
     assert set(stop_merged[0].merged_rule_ids) >= {"STOP_HARD_FLOOR", "STOP_LEFT_SIDE", "STOP_INERTIA"}
 
-    # 3. 显式区分「建议」与「已执行」
     executed_evt = mark_event_state(stop_merged[0], ExecutionState.EXECUTED)
     assert stop_merged[0].execution_state == ExecutionState.SUGGESTED
     assert executed_evt.execution_state == ExecutionState.EXECUTED
 
 
 def test_rule_engine_right_side_rebound_failure():
-    # 前期跌破支撑 100，随后反抽至 100.2 附近受阻收阴回落到 97.5
     closes = [102.0] * 20 + [98.5, 99.0, 99.2, 97.5]
     opens = [102.0] * 20 + [100.5, 98.6, 99.0, 99.8]
     highs = [103.0] * 20 + [100.8, 99.6, 100.2, 100.1]
@@ -244,7 +288,6 @@ def test_rule_engine_right_side_rebound_failure():
 def test_journal_analytics_and_versioned_storage(tmp_path: Path):
     storage = PulseNStorage(db_path=tmp_path / "pulsen_test.db")
 
-    # 计划版本管理 v1 -> v2
     plan = storage.save_plan(
         TradePlan(
             symbol="002594.SZ",
@@ -261,7 +304,6 @@ def test_journal_analytics_and_versioned_storage(tmp_path: Path):
     assert plan_v2.version == 2
     assert len(storage.list_plan_versions(plan.plan_id)) == 2
 
-    # 成交与偏差对比 + 统计分析
     t1 = storage.save_execution(
         TradeExecution(
             exec_id="",
@@ -304,11 +346,23 @@ def test_journal_analytics_and_versioned_storage(tmp_path: Path):
 
     _, dev_counts = compare_plan_and_executions([plan_v2], [t1, t2])
     assert dev_counts["计划外交易"] == 1
-    assert dev_counts["漏单"] == 1  # plan 状态为 TRIGGERED 但无 BUY 成交
+    assert dev_counts["漏单"] == 1
 
-    sentiment = MockMarketProvider().get_market_sentiment("2026-12-18")
+    sentiment = MarketSentiment(
+        trade_date="2026-12-21",
+        limit_up_count=80,
+        limit_down_count=18,
+        limit_break_count=28,
+        seal_rate=0.7407,
+        max_lianban=4,
+        benchmark_code="000300.SH",
+        benchmark_change_pct=0.0086,
+        regime="进攻",
+        status=ProviderStatus.ONLINE,
+        data_timestamp="2026-12-21 14:00:00 CST",
+    )
     rev = generate_daily_review(
-        trade_date="2026-12-18",
+        trade_date="2026-12-21",
         sentiment=sentiment,
         plans=[plan_v2],
         executions=[t1, t2],

@@ -30,7 +30,6 @@ from pulseN.planner import calculate_plan_risk, prefill_plan_from_structure
 from pulseN.providers import (
     FuyaoMarketProvider,
     MarketDataProvider,
-    MockMarketProvider,
     ReadOnlyTradeProvider,
     TradeProvider,
     has_fuyao_credentials,
@@ -49,7 +48,6 @@ __all__ = [
     "MarketBarsResult",
     "MarketDataProvider",
     "MarketSentiment",
-    "MockMarketProvider",
     "NPivot",
     "NStructure",
     "PlanRiskMetrics",

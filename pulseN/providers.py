@@ -1,10 +1,10 @@
-"""PulseN 数据接入抽象层：直接复用 financial_api (fuyao_client) + 确定性 Mock 兜底。
+"""PulseN 数据接入抽象层：直接复用仓库 financial_api (fuyao_client) 真实行情。
 
 遵循规范：
 1. 业务层只依赖 MarketDataProvider / TradeProvider 协议，不耦合具体 SDK 细节。
 2. 密钥仅从环境变量 / 根 .env / 同花顺用户凭据文件读取，绝不硬编码或打印。
 3. 不修改 financial_api/ 内任何文件。
-4. 数据源不可用时明确返回 MOCK / OFFLINE / DELAYED 状态，不伪造实时行情。
+4. 数据源不可用时明确返回 OFFLINE / DELAYED 状态，绝不伪造或降级为 Mock 行情。
 5. 第一版禁止自动下单（AUTO_TRADING_ENABLED = False）。
 """
 
@@ -18,7 +18,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
-import numpy as np
 import pandas as pd
 
 from pulseN.models import (
@@ -58,6 +57,7 @@ class MarketDataProvider(Protocol):
         window_days: int = 180,
         adjust: str = "forward",
         force_refresh: bool = False,
+        include_snapshot: bool = True,
     ) -> MarketBarsResult:
         ...
 
@@ -182,141 +182,47 @@ def _normalize_fuyao_bars(symbol: str, items: list[dict[str, Any]]) -> pd.DataFr
     return frame
 
 
-class MockMarketProvider:
-    """确定性离线示例数据提供者：用于测试与无 Key 时的安全演示。"""
+def _merge_snapshot_into_bars(
+    symbol: str,
+    frame: pd.DataFrame,
+    snapshot: dict[str, Any] | None,
+) -> pd.DataFrame:
+    """将当日真实实时快照合并到最新一根日 K 线中（不伪造数据，仅在有效快照存在时更新）。"""
+    if not snapshot:
+        return frame
+    last_p = snapshot.get("last_price")
+    open_p = snapshot.get("open_price")
+    high_p = snapshot.get("high_price")
+    low_p = snapshot.get("low_price")
+    if any(v is None or float(v) <= 0 for v in (last_p, open_p, high_p, low_p)):
+        return frame
 
-    def __init__(self) -> None:
-        self._names = dict(PRESET_SYMBOLS)
+    today = pd.Timestamp(datetime.now(TIMEZONE).strftime("%Y-%m-%d"))
+    row = {
+        "ts_code": symbol,
+        "trade_date": today,
+        "open": float(open_p),
+        "high": float(high_p),
+        "low": float(low_p),
+        "close": float(last_p),
+        "volume": float(snapshot.get("volume") or 0.0),
+        "turnover": float(snapshot.get("turnover") or 0.0),
+    }
+    if frame.empty:
+        return pd.DataFrame([row], columns=BAR_COLUMNS)
 
-    def search_symbols(self, query: str, limit: int = 10) -> list[dict[str, str]]:
-        q = str(query or "").strip().upper()
-        hits = []
-        for code, name in PRESET_SYMBOLS:
-            if not q or q in code.upper() or q in name:
-                hits.append({"ts_code": code, "name": name, "exchange": code.split(".")[-1]})
-        return hits[:limit]
-
-    def get_daily_bars(
-        self,
-        symbol: str,
-        *,
-        window_days: int = 180,
-        adjust: str = "forward",
-        force_refresh: bool = False,
-    ) -> MarketBarsResult:
-        del force_refresh
-        norm_symbol = normalize_symbol(symbol)
-        norm_adjust = normalize_adjust(adjust)
-        periods = max(60, min(int(window_days * 0.68), 240))
-        dates = pd.bdate_range(end=pd.Timestamp("2026-12-18"), periods=periods)
-
-        # 生成确定性的 N 字结构行情：起涨(A->B) -> 缩量回踩(B->C) -> 放量接力突破(C->D)
-        seed = sum(ord(ch) for ch in norm_symbol) % 97
-        rng = np.random.default_rng(seed)
-        base = 20.0 + (seed % 40)
-
-        closes: list[float] = []
-        volumes: list[float] = []
-        for i in range(periods):
-            phase = i / max(periods - 1, 1)
-            if phase < 0.30:
-                trend = base * (1.0 + 0.06 * np.sin(phase * 10))
-                vol = 1.0e6
-            elif phase < 0.58:
-                # 第一波拉升 A -> B
-                t = (phase - 0.30) / 0.28
-                trend = base * (1.0 + 0.32 * t)
-                vol = 1.7e6 * (1.0 + 0.3 * t)
-            elif phase < 0.78:
-                # 缩量回踩接力位 B -> C
-                t = (phase - 0.58) / 0.20
-                trend = base * (1.32 - 0.14 * t)
-                vol = 0.85e6 * (1.0 - 0.25 * t)
-            else:
-                # 再次启动 C -> D
-                t = (phase - 0.78) / 0.22
-                trend = base * (1.18 + 0.22 * t)
-                vol = 1.95e6 * (1.0 + 0.25 * t)
-            noise = float(rng.normal(0.0, base * 0.008))
-            closes.append(round(max(trend + noise, 1.0), 2))
-            volumes.append(round(max(vol * float(rng.uniform(0.85, 1.18)), 1e4), 0))
-
-        opens = [closes[0]] + [round(closes[i - 1] * float(rng.uniform(0.992, 1.008)), 2) for i in range(1, periods)]
-        highs = [round(max(opens[i], closes[i]) * float(rng.uniform(1.004, 1.024)), 2) for i in range(periods)]
-        lows = [round(min(opens[i], closes[i]) * float(rng.uniform(0.976, 0.996)), 2) for i in range(periods)]
-        turnovers = [round(closes[i] * volumes[i], 2) for i in range(periods)]
-
-        bars = pd.DataFrame(
-            {
-                "ts_code": [norm_symbol] * periods,
-                "trade_date": dates,
-                "open": opens,
-                "high": highs,
-                "low": lows,
-                "close": closes,
-                "volume": volumes,
-                "turnover": turnovers,
-            },
-            columns=BAR_COLUMNS,
-        )
-        return MarketBarsResult(
-            symbol=norm_symbol,
-            name=self._names.get(norm_symbol, norm_symbol),
-            adjust=norm_adjust,
-            bars=bars,
-            status=ProviderStatus.MOCK,
-            source_label="Mock 确定性示例",
-            data_timestamp=dates[-1].strftime("%Y-%m-%d"),
-            fetched_at=now_shanghai_iso(),
-            message="当前为离线 Mock 示例数据，非真实实时行情。",
-        )
-
-    def get_index_daily_bars(
-        self,
-        index_code: str = "000300.SH",
-        *,
-        window_days: int = 180,
-        force_refresh: bool = False,
-    ) -> MarketBarsResult:
-        res = self.get_daily_bars(index_code, window_days=window_days, adjust="none", force_refresh=force_refresh)
-        bars = res.bars.copy()
-        # 基准波动更平缓，便于计算个股相对强弱
-        bars["close"] = 3800.0 + (bars["close"] - bars["close"].iloc[0]) * 18.0
-        bars["open"] = bars["close"].shift(1).fillna(bars["close"])
-        bars["high"] = bars[["open", "close"]].max(axis=1) * 1.008
-        bars["low"] = bars[["open", "close"]].min(axis=1) * 0.992
-        return MarketBarsResult(
-            symbol=res.symbol,
-            name="沪深300(Mock)",
-            adjust="none",
-            bars=bars,
-            status=ProviderStatus.MOCK,
-            source_label="Mock 基准指数",
-            data_timestamp=res.data_timestamp,
-            fetched_at=res.fetched_at,
-            message=res.message,
-        )
-
-    def get_market_sentiment(self, trade_date: str | None = None) -> MarketSentiment:
-        dt = trade_date or "2026-12-18"
-        return MarketSentiment(
-            trade_date=dt,
-            limit_up_count=62,
-            limit_down_count=9,
-            limit_break_count=18,
-            seal_rate=0.775,
-            max_lianban=5,
-            benchmark_code="000300.SH",
-            benchmark_change_pct=0.0086,
-            regime="进攻",
-            status=ProviderStatus.MOCK,
-            data_timestamp=dt,
-            note="Mock 示例情绪数据（未连接线上行情）。",
-        )
+    out = frame.copy()
+    out["trade_date"] = pd.to_datetime(out["trade_date"])
+    if out["trade_date"].iloc[-1].normalize() == today:
+        for col, val in row.items():
+            out.loc[out.index[-1], col] = val
+    elif out["trade_date"].iloc[-1].normalize() < today:
+        out = pd.concat([out, pd.DataFrame([row], columns=BAR_COLUMNS)], ignore_index=True)
+    return out.sort_values("trade_date").reset_index(drop=True)
 
 
 class FuyaoMarketProvider:
-    """基于仓库 financial_api (fuyao_client) 的同花顺数据适配器，附带本地缓存与降级保护。"""
+    """基于仓库 financial_api (fuyao_client) 的同花顺真实行情适配器（绝不降级 Mock）。"""
 
     def __init__(
         self,
@@ -324,15 +230,12 @@ class FuyaoMarketProvider:
         cache_dir: Path = CACHE_DIR,
         cache_ttl_seconds: int = 1800,
         min_interval_seconds: float = 0.15,
-        fallback_to_mock: bool = True,
         client_module: Any | None = None,
     ) -> None:
         self.cache_dir = cache_dir
         self.cache_ttl_seconds = cache_ttl_seconds
         self.min_interval_seconds = min_interval_seconds
-        self.fallback_to_mock = fallback_to_mock
         self._client_override = client_module
-        self._mock = MockMarketProvider()
         self._last_call_ts = 0.0
         self._name_map = dict(PRESET_SYMBOLS)
 
@@ -386,9 +289,12 @@ class FuyaoMarketProvider:
     def search_symbols(self, query: str, limit: int = 10) -> list[dict[str, str]]:
         q = str(query or "").strip()
         if not q:
-            return [{"ts_code": code, "name": name, "exchange": code.split(".")[-1]} for code, name in PRESET_SYMBOLS[:limit]]
+            return [
+                {"ts_code": code, "name": name, "exchange": code.split(".")[-1]}
+                for code, name in PRESET_SYMBOLS[:limit]
+            ]
         if self._client_override is None and not has_fuyao_credentials():
-            return self._mock.search_symbols(q, limit=limit)
+            return []
         try:
             self._throttle()
             client = self._client()
@@ -398,10 +304,24 @@ class FuyaoMarketProvider:
                 code = normalize_symbol(str(item.get("thscode") or item.get("ts_code") or ""))
                 name = str(item.get("name") or code)
                 self._name_map[code] = name
-                results.append({"ts_code": code, "name": name, "exchange": str(item.get("exchange") or code.split(".")[-1])})
+                results.append(
+                    {"ts_code": code, "name": name, "exchange": str(item.get("exchange") or code.split(".")[-1])}
+                )
             return results[:limit]
         except Exception:
-            return self._mock.search_symbols(q, limit=limit)
+            return []
+
+    def get_realtime_snapshot(self, symbol: str) -> dict[str, Any] | None:
+        norm_symbol = normalize_symbol(symbol)
+        if self._client_override is None and not has_fuyao_credentials():
+            return None
+        try:
+            self._throttle()
+            client = self._client()
+            items = client.prices_snapshot([norm_symbol])
+            return items[0] if items else None
+        except Exception:
+            return None
 
     def get_daily_bars(
         self,
@@ -410,6 +330,7 @@ class FuyaoMarketProvider:
         window_days: int = 180,
         adjust: str = "forward",
         force_refresh: bool = False,
+        include_snapshot: bool = True,
     ) -> MarketBarsResult:
         norm_symbol = normalize_symbol(symbol)
         norm_adjust = normalize_adjust(adjust)
@@ -430,8 +351,6 @@ class FuyaoMarketProvider:
                 )
 
         if self._client_override is None and not has_fuyao_credentials():
-            if self.fallback_to_mock:
-                return self._mock.get_daily_bars(norm_symbol, window_days=window_days, adjust=norm_adjust)
             return MarketBarsResult(
                 symbol=norm_symbol,
                 name=self._name_map.get(norm_symbol, norm_symbol),
@@ -441,7 +360,7 @@ class FuyaoMarketProvider:
                 source_label="同花顺 Financial-API (未配置 Key)",
                 data_timestamp="",
                 fetched_at=now_shanghai_iso(),
-                message="未检测到 HITHINK_FINANCE_API_KEY。",
+                message="未检测到 HITHINK_FINANCE_API_KEY，请在仓库根 .env 或环境变量中配置后重试。",
             )
 
         try:
@@ -457,6 +376,9 @@ class FuyaoMarketProvider:
                 adjust=norm_adjust,
             )
             frame = _normalize_fuyao_bars(norm_symbol, items)
+            if include_snapshot and norm_adjust == "forward":
+                snap = self.get_realtime_snapshot(norm_symbol)
+                frame = _merge_snapshot_into_bars(norm_symbol, frame, snap)
             data_ts = frame["trade_date"].max().strftime("%Y-%m-%d") if not frame.empty else ""
             fetched = now_shanghai_iso()
             name = self._name_map.get(norm_symbol, norm_symbol)
@@ -481,19 +403,6 @@ class FuyaoMarketProvider:
                 message="" if not frame.empty else "接口返回空 K 线。",
             )
         except Exception as exc:
-            if self.fallback_to_mock:
-                mock_res = self._mock.get_daily_bars(norm_symbol, window_days=window_days, adjust=norm_adjust)
-                return MarketBarsResult(
-                    symbol=mock_res.symbol,
-                    name=mock_res.name,
-                    adjust=mock_res.adjust,
-                    bars=mock_res.bars,
-                    status=ProviderStatus.MOCK,
-                    source_label="Mock 降级（同花顺接口暂不可用）",
-                    data_timestamp=mock_res.data_timestamp,
-                    fetched_at=mock_res.fetched_at,
-                    message=f"线上请求失败已降级 Mock: {exc}",
-                )
             return MarketBarsResult(
                 symbol=norm_symbol,
                 name=self._name_map.get(norm_symbol, norm_symbol),
@@ -503,7 +412,7 @@ class FuyaoMarketProvider:
                 source_label="同花顺 Financial-API (离线)",
                 data_timestamp="",
                 fetched_at=now_shanghai_iso(),
-                message=str(exc),
+                message=f"同花顺接口请求失败: {exc}",
             )
 
     def get_index_daily_bars(
@@ -530,7 +439,17 @@ class FuyaoMarketProvider:
                 )
 
         if self._client_override is None and not has_fuyao_credentials():
-            return self._mock.get_index_daily_bars(norm_code, window_days=window_days)
+            return MarketBarsResult(
+                symbol=norm_code,
+                name=norm_code,
+                adjust="none",
+                bars=pd.DataFrame(columns=BAR_COLUMNS),
+                status=ProviderStatus.OFFLINE,
+                source_label="同花顺指数日线 (未配置 Key)",
+                data_timestamp="",
+                fetched_at=now_shanghai_iso(),
+                message="未检测到 HITHINK_FINANCE_API_KEY。",
+            )
 
         try:
             self._throttle()
@@ -564,10 +483,9 @@ class FuyaoMarketProvider:
                 source_label="同花顺指数日线 (fuyao_client)",
                 data_timestamp=data_ts,
                 fetched_at=fetched,
+                message="" if not frame.empty else "指数接口返回空 K 线。",
             )
         except Exception as exc:
-            if self.fallback_to_mock:
-                return self._mock.get_index_daily_bars(norm_code, window_days=window_days)
             return MarketBarsResult(
                 symbol=norm_code,
                 name=norm_code,
@@ -577,26 +495,62 @@ class FuyaoMarketProvider:
                 source_label="同花顺指数日线 (离线)",
                 data_timestamp="",
                 fetched_at=now_shanghai_iso(),
-                message=str(exc),
+                message=f"同花顺指数接口请求失败: {exc}",
             )
 
     def get_market_sentiment(self, trade_date: str | None = None) -> MarketSentiment:
         if self._client_override is None and not has_fuyao_credentials():
-            return self._mock.get_market_sentiment(trade_date)
+            return MarketSentiment(
+                trade_date=trade_date or datetime.now(TIMEZONE).strftime("%Y-%m-%d"),
+                limit_up_count=0,
+                limit_down_count=0,
+                limit_break_count=0,
+                seal_rate=0.0,
+                max_lianban=0,
+                benchmark_code="000300.SH",
+                benchmark_change_pct=0.0,
+                regime="离线",
+                status=ProviderStatus.OFFLINE,
+                data_timestamp="",
+                note="未检测到 HITHINK_FINANCE_API_KEY。",
+            )
         try:
             self._throttle()
             client = self._client()
             stats = client.special_data_limit_up_statistics(date=trade_date) or {}
-            # 兼容上游字段：不同交易日/非交易日可能返回空字典或嵌套 summary
-            summary = stats.get("summary") if isinstance(stats.get("summary"), dict) else stats
-            lu = int(summary.get("limit_up_count") or summary.get("limit_up") or 0)
-            ld = int(summary.get("limit_down_count") or summary.get("limit_down") or 0)
-            lb = int(summary.get("limit_break_count") or summary.get("bomb_count") or 0)
-            max_board = int(summary.get("max_consecutive_boards") or summary.get("max_lianban") or 0)
-            seal_rate = float(lu / (lu + lb)) if (lu + lb) > 0 else 0.0
+            lu = int(stats.get("limit_up_stock_count") or stats.get("limit_up_count") or 0)
+            lb = int(stats.get("open_stock_count") or stats.get("limit_break_count") or 0)
+            if stats.get("seal_rate") is not None:
+                seal_rate = float(stats["seal_rate"])
+            else:
+                seal_rate = float(lu / (lu + lb)) if (lu + lb) > 0 else 0.0
+
+            exact_boards = stats.get("exact_boards") or []
+            max_board = max(
+                (int(b.get("board_num") or 0) for b in exact_boards if int(b.get("stock_count") or 0) > 0),
+                default=(1 if lu > 0 else 0),
+            )
+            if max_board == 0 and stats.get("max_consecutive_boards"):
+                max_board = int(stats["max_consecutive_boards"])
+
+            # 跌停家数来自同花顺跌停池 pagination.total（上游参数为 date_ms）
+            ld = 0
+            try:
+                self._throttle()
+                date_ms = (
+                    int(datetime.strptime(trade_date, "%Y-%m-%d").replace(tzinfo=TIMEZONE).timestamp() * 1000)
+                    if trade_date
+                    else None
+                )
+                ld_resp = client.special_data_limit_down_pool(date_ms=date_ms, page=1, size=1) or {}
+                pagination = ld_resp.get("pagination") or {}
+                ld = int(pagination.get("total") or len(ld_resp.get("item") or []))
+            except Exception:
+                ld = int(stats.get("limit_down_count") or 0)
 
             idx_change = 0.0
             try:
+                self._throttle()
                 snap = client.index_prices_snapshot(["000300.SH"])
                 if snap:
                     last_p = float(snap[0].get("last_price") or snap[0].get("close_price") or 0.0)
@@ -606,14 +560,14 @@ class FuyaoMarketProvider:
             except Exception:
                 idx_change = 0.0
 
-            if lu >= 50 and ld <= 15 and idx_change >= -0.003:
+            if lu >= 50 and ld <= 20 and idx_change >= -0.005:
                 regime = "进攻"
             elif ld >= 30 or idx_change <= -0.012:
                 regime = "防守"
             else:
                 regime = "震荡"
 
-            dt_str = str(summary.get("trade_date") or trade_date or datetime.now(TIMEZONE).strftime("%Y-%m-%d"))
+            dt_str = str(stats.get("trade_date") or trade_date or datetime.now(TIMEZONE).strftime("%Y-%m-%d"))
             return MarketSentiment(
                 trade_date=dt_str,
                 limit_up_count=lu,
@@ -626,25 +580,9 @@ class FuyaoMarketProvider:
                 regime=regime,
                 status=ProviderStatus.ONLINE,
                 data_timestamp=now_shanghai_iso(),
-                note="来自同花顺 Financial-API 涨停统计与指数快照。",
+                note="来自同花顺 Financial-API 涨停统计、跌停池与沪深300快照。",
             )
         except Exception as exc:
-            if self.fallback_to_mock:
-                mock_s = self._mock.get_market_sentiment(trade_date)
-                return MarketSentiment(
-                    trade_date=mock_s.trade_date,
-                    limit_up_count=mock_s.limit_up_count,
-                    limit_down_count=mock_s.limit_down_count,
-                    limit_break_count=mock_s.limit_break_count,
-                    seal_rate=mock_s.seal_rate,
-                    max_lianban=mock_s.max_lianban,
-                    benchmark_code=mock_s.benchmark_code,
-                    benchmark_change_pct=mock_s.benchmark_change_pct,
-                    regime=mock_s.regime,
-                    status=ProviderStatus.MOCK,
-                    data_timestamp=mock_s.data_timestamp,
-                    note=f"线上情绪接口暂不可用，已降级 Mock: {exc}",
-                )
             return MarketSentiment(
                 trade_date=trade_date or datetime.now(TIMEZONE).strftime("%Y-%m-%d"),
                 limit_up_count=0,
@@ -654,8 +592,8 @@ class FuyaoMarketProvider:
                 max_lianban=0,
                 benchmark_code="000300.SH",
                 benchmark_change_pct=0.0,
-                regime="未知",
+                regime="离线",
                 status=ProviderStatus.OFFLINE,
                 data_timestamp="",
-                note=str(exc),
+                note=f"同花顺情绪接口请求失败: {exc}",
             )
