@@ -46,6 +46,8 @@ def render_macro_board() -> None:
         "这一页只展示已计算和已标注来源的格子。质量、价值、成长打分仍在原来的标签里。"
         "残差不是 alpha。A 股规模效应强、价值效应弱，价值用账面市值比，不用美股因子口径。"
     )
+    with st.expander("五因子怎么分析一家公司或一个行业", expanded=True):
+        st.markdown(_guide_text())
     kind = st.radio("对象", ["股票", "行业", "ETF"], horizontal=True, key="macro_kind")
     labels = {code: f"{code}  {name}" for code, name in PRESETS}
     code = st.selectbox("股票", options=[item[0] for item in PRESETS], format_func=lambda key: labels[key], key="macro_code")
@@ -298,6 +300,13 @@ def _section_gaps(kind: str, load_note: str, has_valuation: bool) -> None:
         gaps.append(load_note)
     for item in gaps:
         st.markdown(f"- {item}")
+
+
+def _guide_text() -> str:
+    path = Path(_ROOT) / "docs" / "valuation" / "fama_french.md"
+    if not path.exists():
+        return "五因子说明文档还没有放到 docs/valuation/fama_french.md。"
+    return path.read_text(encoding="utf-8")
 
 
 def _number(value: object) -> float | None:

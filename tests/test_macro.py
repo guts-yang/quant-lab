@@ -1,5 +1,7 @@
 """宏观拆解的合成数据测试。不访问网络。"""
 
+from pathlib import Path
+
 import pandas as pd
 
 from research.macro import (
@@ -44,6 +46,17 @@ def test_residual_is_not_named_alpha_and_missing_factor_returns_stay_empty():
     source = open(macro.__file__, encoding="utf-8").read()
     assert "残差" in source
     assert "alpha" not in source.split("def residual_return", 1)[1].split("def ", 1)[0]
+
+
+def test_factor_guide_is_on_disk_and_readable_by_the_page():
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "docs" / "valuation" / "fama_french.md").read_text(encoding="utf-8")
+    assert "账面市值比" in text
+    assert "残差不是 alpha" in text
+    assert "拿到一家公司时怎么分析" in text
+    assert "拿到一个行业时怎么分析" in text
+    board = (root / "web" / "macro_board.py").read_text(encoding="utf-8")
+    assert "fama_french.md" in board
 
 
 def test_claim_without_source_or_date_is_excluded():
