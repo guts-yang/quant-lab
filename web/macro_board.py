@@ -14,6 +14,14 @@ if _ROOT not in sys.path:
 
 from hithink_market import HithinkApiError, fetch_daily_bars, has_api_key
 from load import list_valuations
+from research.factor_cases import (
+    FORMULA,
+    MEANINGS,
+    company_markdown,
+    comparison_rows,
+    load_snapshot,
+    pct,
+)
 from research.macro import (
     PSEUDO_ALPHA_SOURCES,
     RESIDUAL_GATES,
@@ -46,8 +54,9 @@ def render_macro_board() -> None:
         "这一页只展示已计算和已标注来源的格子。质量、价值、成长打分仍在原来的标签里。"
         "残差不是 alpha。A 股规模效应强、价值效应弱，价值用账面市值比，不用美股因子口径。"
     )
-    with st.expander("五因子怎么分析一家公司或一个行业", expanded=True):
+    with st.expander("五因子怎么分析一家公司或一个行业", expanded=False):
         _render_guide(_guide_text())
+    _render_factor_cases()
     kind = st.radio("对象", ["股票", "行业", "ETF"], horizontal=True, key="macro_kind")
     labels = {code: f"{code}  {name}" for code, name in PRESETS}
     code = st.selectbox("股票", options=[item[0] for item in PRESETS], format_func=lambda key: labels[key], key="macro_code")
@@ -306,6 +315,47 @@ def _section_gaps(kind: str, load_note: str, has_valuation: bool) -> None:
         gaps.append(load_note)
     for item in gaps:
         st.markdown(f"- {item}")
+
+
+def _render_factor_cases() -> None:
+    snapshot = load_snapshot(Path(_ROOT) / "web" / "factor_cases.json")
+    cases = snapshot.get("cases") or []
+    st.markdown("### 每一项的物理意义")
+    st.caption("收益、暴露和剩下的部分要分开看。五个因子都进去之前，剩下的部分不能叫能力。")
+    st.latex(FORMULA)
+    for symbol, title, text in MEANINGS:
+        st.latex(symbol)
+        st.markdown(f"**{title}。** {text}")
+    st.latex(r"\text{市场贡献} = \beta_m \times R_m")
+    st.latex(r"\text{残差} = R_i - \beta_m \times R_m")
+    st.markdown("特征、载荷、因子收益是三件事。市值、账面市值比、盈利、资产增速是特征。`s`、`h`、`r`、`c` 是载荷。SMB、HML、RMW、CMA 是因子收益。没有因子收益时，只能说特征落在哪一侧。")
+
+    st.markdown("### 五家公司手把手拆解")
+    if not cases:
+        st.info("还没有五因子案例快照。")
+        return
+    hot = snapshot.get("hot_list") or {}
+    st.caption(
+        f"价格区间 {snapshot.get('price_start')} 到 {snapshot.get('price_end')}，前复权。"
+        f"总市值日期 {snapshot.get('market_cap_date')}。"
+        f"热股榜拉取时间 {hot.get('fetched_at')}。"
+        "残差不是 alpha。这不是买卖建议。"
+    )
+    for item in snapshot.get("name_resolution") or []:
+        st.caption(f"检索「{item.get('asked')}」：{item.get('note')}")
+    st.dataframe(pd.DataFrame(comparison_rows(snapshot)), width="stretch", hide_index=True)
+    st.caption(f"同一区间沪深300收益是 {pct(snapshot.get('market_return'))}。表里的残差都还不是 alpha。")
+
+    labels = {case["code"]: f"{case['name']}  {case['code']}" for case in cases}
+    chosen = st.selectbox("按步骤看一家公司", options=[case["code"] for case in cases], format_func=lambda key: labels[key], key="factor_case")
+    case = next(item for item in cases if item["code"] == chosen)
+    _render_guide(company_markdown(snapshot, case))
+    with st.expander("完整讲解稿", expanded=False):
+        doc = Path(_ROOT) / "docs" / "valuation" / "fama_french_cases.md"
+        if doc.exists():
+            _render_guide(doc.read_text(encoding="utf-8"))
+        else:
+            st.info("讲解稿还没有放到 docs/valuation/fama_french_cases.md。")
 
 
 def _render_guide(text: str) -> None:

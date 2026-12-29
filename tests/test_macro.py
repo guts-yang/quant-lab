@@ -1,5 +1,6 @@
 """宏观拆解的合成数据测试。不访问网络。"""
 
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -60,6 +61,34 @@ def test_factor_guide_is_on_disk_and_readable_by_the_page():
     assert "$$" in text
     assert "\\[" not in text
     assert "st.latex" in board
+
+
+def test_factor_cases_keep_residual_separate_from_alpha():
+    root = Path(__file__).resolve().parents[1]
+    snapshot = json.loads((root / "web" / "factor_cases.json").read_text(encoding="utf-8"))
+    text = (root / "docs" / "valuation" / "fama_french_cases.md").read_text(encoding="utf-8")
+    board = (root / "web" / "macro_board.py").read_text(encoding="utf-8")
+    names = [case["name"] for case in snapshot["cases"]]
+    assert names == ["工业富联", "沪电股份", "东方海洋", "电科网安", "天融信"]
+    assert snapshot["factor_returns"] == {"SMB": None, "HML": None, "RMW": None, "CMA": None}
+    assert snapshot["risk_free"] is None
+    for case in snapshot["cases"]:
+        assert case["alpha"] is None
+        assert case["residual"] is not None
+        assert case["income_report_date"] <= snapshot["asof"]
+        assert case["balance_report_date"] <= snapshot["asof"]
+        assert case["market_cap_date"] == snapshot["market_cap_date"]
+    assert "$$" in text
+    assert "\\[" not in text
+    assert "残差不是 alpha" in text
+    assert "物理意义" in text
+    assert "factor_cases.json" in board
+    assert "st.latex" in board
+    from research.factor_cases import company_markdown
+
+    walkthrough = company_markdown(snapshot, snapshot["cases"][0])
+    assert "残差不是 alpha" in walkthrough
+    assert "不能读成五因子 alpha" in walkthrough
 
 
 def test_claim_without_source_or_date_is_excluded():
