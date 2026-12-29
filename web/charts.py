@@ -8,8 +8,10 @@ from pathlib import Path
 import pandas as pd
 
 _WEB_DIR = str(Path(__file__).resolve().parent)
-sys.path[:] = [path for path in sys.path if path != _WEB_DIR]
+_ROOT = str(Path(__file__).resolve().parent.parent)
+sys.path[:] = [path for path in sys.path if path not in {_WEB_DIR, _ROOT}]
 sys.path.insert(0, _WEB_DIR)
+sys.path.insert(0, _ROOT)
 
 from chains import matches, segment_label
 

@@ -1,6 +1,8 @@
 """Fama-French 五因子模型的合成数据测试。不访问网络。"""
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -105,3 +107,20 @@ def test_claim_without_source_or_date_is_excluded():
     assert claim_status("公司公告", "") == STATUS_EXCLUDED
     assert claim_status("公司公告", "2026-12-01") == "可验证"
     assert STATUS_MISSING == "缺数据"
+
+
+def test_factor_cases_import_when_streamlit_puts_web_first():
+    root = Path(__file__).resolve().parents[1]
+    assert not (root / "web" / "research").exists()
+    script = """
+import sys
+from pathlib import Path
+root = Path(sys.argv[1]).resolve()
+web = root / "web"
+sys.path = [str(web), str(root)] + [p for p in sys.path if p not in {"", str(root), str(web)}]
+import research.factor_cases as factor_cases
+loaded = Path(factor_cases.__file__).resolve()
+assert loaded == (root / "research" / "factor_cases.py").resolve(), loaded
+assert hasattr(factor_cases, "model_brief")
+"""
+    subprocess.run([sys.executable, "-c", script, str(root)], check=True)

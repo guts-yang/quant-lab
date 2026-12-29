@@ -8,9 +8,32 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-_ROOT = str(Path(__file__).resolve().parent.parent)
-if _ROOT not in sys.path:
+_ROOT_PATH = Path(__file__).resolve().parent.parent
+_ROOT = str(_ROOT_PATH)
+
+
+def _bind_repo_research() -> None:
+    """Streamlit 会把 web/ 放进 sys.path。研究报告目录不能占用 research 这个包名。"""
+    if _ROOT in sys.path:
+        sys.path.remove(_ROOT)
     sys.path.insert(0, _ROOT)
+    loaded = sys.modules.get("research")
+    if loaded is None:
+        return
+    real = (_ROOT_PATH / "research").resolve()
+    locations: list[Path] = []
+    module_file = getattr(loaded, "__file__", None)
+    if module_file:
+        locations.append(Path(module_file).resolve().parent)
+    for item in list(getattr(loaded, "__path__", []) or []):
+        locations.append(Path(item).resolve())
+    if real in locations:
+        return
+    for name in [key for key in list(sys.modules) if key == "research" or key.startswith("research.")]:
+        del sys.modules[name]
+
+
+_bind_repo_research()
 
 from hithink_market import HithinkApiError, fetch_daily_bars, has_api_key
 from load import list_valuations

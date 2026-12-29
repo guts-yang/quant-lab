@@ -167,7 +167,7 @@ class BookView:
 
 
 def research_root() -> Path:
-    return Path(__file__).resolve().parent / "research"
+    return Path(__file__).resolve().parent / "published_research"
 
 
 def valuation_root() -> Path:

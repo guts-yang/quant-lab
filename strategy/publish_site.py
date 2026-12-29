@@ -54,7 +54,7 @@ def publish_site(
                 copied.append(_copy_named(child, site / "chan" / child.name, CHAN_FILES))
                 copied.extend(_copy_walkforward_backtests(child, site / "backtests"))
             elif kind == "research":
-                copied.append(_copy_named(child, site / "research" / child.name, RESEARCH_FILES))
+                copied.append(_copy_named(child, site / "published_research" / child.name, RESEARCH_FILES))
                 copied.extend(_copy_walkforward_backtests(child, site / "backtests"))
     for book in books:
         copied.append(_copy_book(Path(book), site / "books"))

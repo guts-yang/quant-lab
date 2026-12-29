@@ -39,9 +39,9 @@ def test_publish_site_copies_results_and_refuses_env(tmp_path):
     web = tmp_path / "web"
     written = publish_site(source, web, [book])
 
-    assert (web / "research" / "baseline" / "report.md").exists()
-    assert not (web / "research" / "baseline" / "diagnostics" / "forward_labels.parquet").exists()
-    research_summary = json.loads((web / "research" / "baseline" / "summary.json").read_text(encoding="utf-8"))
+    assert (web / "published_research" / "baseline" / "report.md").exists()
+    assert not (web / "published_research" / "baseline" / "diagnostics" / "forward_labels.parquet").exists()
+    research_summary = json.loads((web / "published_research" / "baseline" / "summary.json").read_text(encoding="utf-8"))
     assert "token" not in research_summary
     assert (web / "backtests" / "baseline_holdout" / "equity.parquet").exists()
     assert (web / "valuations" / "002594.SZ_20261110" / "scenarios.parquet").exists()
@@ -87,7 +87,7 @@ def test_loaders_read_published_sections(tmp_path):
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
 
-    research = module.list_research(web / "research")
+    research = module.list_research(web / "published_research")
     assert research[0].summary["decision"] == "continue_validation"
     assert list(research[0].rank_ic["factor"]) == ["composite"]
     valuations = module.list_valuations(web / "valuations")

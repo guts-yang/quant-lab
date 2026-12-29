@@ -14,8 +14,8 @@ import streamlit as st
 _HERE = str(Path(__file__).resolve().parent)
 _ROOT = str(Path(__file__).resolve().parent.parent)
 sys.path[:] = [path for path in sys.path if path not in {_HERE, _ROOT}]
-sys.path.insert(0, _ROOT)
 sys.path.insert(0, _HERE)
+sys.path.insert(0, _ROOT)
 
 from chains import available_chains, available_segments, matches
 from chan_board import render_price_structure_board
