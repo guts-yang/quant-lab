@@ -57,6 +57,9 @@ def test_factor_guide_is_on_disk_and_readable_by_the_page():
     assert "拿到一个行业时怎么分析" in text
     board = (root / "web" / "macro_board.py").read_text(encoding="utf-8")
     assert "fama_french.md" in board
+    assert "$$" in text
+    assert "\\[" not in text
+    assert "st.latex" in board
 
 
 def test_claim_without_source_or_date_is_excluded():

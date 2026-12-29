@@ -6,9 +6,13 @@
 
 ## 公式和五个因子
 
-\[
-R_i - R_f = \alpha + \beta_m(MKT-R_f) + s\cdot SMB + h\cdot HML + r\cdot RMW + c\cdot CMA + \varepsilon
-\]
+$$
+\begin{aligned}
+R_i - R_f &= \alpha + \beta_m(MKT-R_f) \\
+&\quad + s\cdot SMB + h\cdot HML \\
+&\quad + r\cdot RMW + c\cdot CMA + \varepsilon
+\end{aligned}
+$$
 
 | 因子 | 含义 | 公司侧看什么 | 不能拿什么代替 |
 | --- | --- | --- | --- |
@@ -33,8 +37,17 @@ A 股规模效应通常更强，价值效应更弱。不能把美股因子收益
 
 - 对象区间收益、沪深300同期收益
 - 市场 beta。周收益回归，样本不足 52 周则留空。结果夹在 0.5 到 2.5 之间
-- 市场贡献，等于 beta 乘以市场区间收益
-- 残差，等于对象收益减去市场贡献
+- 市场贡献：
+
+$$
+\text{市场贡献} = \beta \times R_m
+$$
+
+- 残差：
+
+$$
+\text{残差} = R_i - \beta \times R_m
+$$
 
 仓库里还没有 SMB、HML、RMW、CMA 的 A 股收益序列，也没有同期无风险利率序列。所以页面不做五因子回归，也不把单家公司的特征写成因子收益。规模、账面市值比、盈利、投资四格在缺已公告财报或总市值时留空。
 

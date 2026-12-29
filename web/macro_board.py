@@ -47,7 +47,7 @@ def render_macro_board() -> None:
         "残差不是 alpha。A 股规模效应强、价值效应弱，价值用账面市值比，不用美股因子口径。"
     )
     with st.expander("五因子怎么分析一家公司或一个行业", expanded=True):
-        st.markdown(_guide_text())
+        _render_guide(_guide_text())
     kind = st.radio("对象", ["股票", "行业", "ETF"], horizontal=True, key="macro_kind")
     labels = {code: f"{code}  {name}" for code, name in PRESETS}
     code = st.selectbox("股票", options=[item[0] for item in PRESETS], format_func=lambda key: labels[key], key="macro_code")
@@ -134,8 +134,14 @@ def _show_cells(rows: list) -> None:
 
 def _section_attribution(stock_ret, market_ret, beta, contribution, residual, load_note) -> None:
     st.markdown("### 一、收益归因")
+    st.latex(
+        r"\begin{aligned}"
+        r"R_i - R_f &= \alpha + \beta_m(MKT-R_f) \\"
+        r"&\quad + s\cdot SMB + h\cdot HML \\"
+        r"&\quad + r\cdot RMW + c\cdot CMA + \varepsilon"
+        r"\end{aligned}"
+    )
     st.markdown(
-        "拆解式是 `R − Rf = α + β(MKT−Rf) + s·SMB + h·HML + r·RMW + c·CMA + ε`。"
         "MKT 是市场，SMB 是规模，HML 是账面市值比，RMW 是盈利，CMA 是投资。"
         "仓库没有这五条因子收益序列，所以不做回归，也不把特征当成因子收益。"
     )
@@ -300,6 +306,18 @@ def _section_gaps(kind: str, load_note: str, has_valuation: bool) -> None:
         gaps.append(load_note)
     for item in gaps:
         st.markdown(f"- {item}")
+
+
+def _render_guide(text: str) -> None:
+    """说明文档里的 $$...$$ 交给 st.latex，避免 Markdown 把公式原样显示。"""
+    parts = text.split("$$")
+    for index, part in enumerate(parts):
+        if index % 2 == 1:
+            formula = part.strip()
+            if formula:
+                st.latex(formula)
+        elif part.strip():
+            st.markdown(part)
 
 
 def _guide_text() -> str:
