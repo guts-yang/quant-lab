@@ -24,7 +24,7 @@ python -m valuation.run --code 600941.SH --asof YYYYMMDD
 - **排雷。** 财务数字按实际公告日进入股票池：优先 `f_ann_date`，否则 `ann_date`。去掉上市未满 180 天、已退市、ST、名称含「退」、全天停牌、成交不足、没有可用资产负债表、净资产不为正、商誉过高、负债率过高、最近年报扣非为负的股票。名称用截面日的 `namechange`。
 - **打分。** 只在排雷后的股票里做截面百分位。质量 40%（扣非 ROE、ROIC、毛利率波动），价值 30%（扣非利润 / 总市值、净资产 / 总市值、股息率），成长 30%（单季扣非同比、单季营收同比、披露后开盘跳空）。毛利率波动越低越好。默认取出综合分最高的 5–8 只。
 - **回测。** 月末调仓，跌出前 15 名卖出。日频使用 8% 硬止损和 2 倍 ATR 移动止损。沪深 300 跌破 20 日或 60 日均线时总仓位降到 50%，两条都跌破降到 30%。初始资金 4 万元，计入卖出印花税、最低 5 元佣金和买卖滑点。
-- **展示。** `strategy.publish` 把一天的结果写进 `web/snapshots/`。Streamlit 只读已发布文件。估值、回测、研究结论、交易清单和「ETF 轮动」在同一页。
+- **展示。** `strategy.publish` 把一天的结果写进 `web/snapshots/`。Streamlit 只读已发布文件。估值、回测、研究结论、交易清单和「ETF 轮动」在同一页。「宏观拆解」只展示已计算和已标注来源的格子，缺数留空。
 - **ETF 轮动。** 每个交易日 14:50 比较创业板 ETF（159915.SZ）、纳指 ETF（513100.SS）和上证指数近 21 个交易日涨幅。创业板或纳指严格领先且涨幅大于 0.1% 时满仓对应 ETF，否则空仓。`etf_momentum_rotation_5d.py` 每 5 个交易日才允许开仓或互换，转空仓仍当天执行。规则在 [策略说明](docs/ptrade/strategy/etf_momentum_rotation.md)。
 - **账户费用。** [config/account.yaml](config/account.yaml) 按账户名记下山西证券、平安证券的本金和佣金。`rate` 留空时按公示上限收费。
 - **交给 PTrade。** `export_book.py` 写出排名清单。`fundamental_low_turnover.py` 做整手调仓和止损；`hs300_tenths_ladder.py` 只交易沪深 300 ETF（510300.SS）。两只 ETF 轮动脚本频率选分钟。终端手册在 [`docs/ptrade/`](docs/ptrade/)。

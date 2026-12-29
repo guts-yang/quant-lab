@@ -1,0 +1,53 @@
+"""宏观拆解的合成数据测试。不访问网络。"""
+
+import pandas as pd
+
+from research.macro import (
+    STATUS_EXCLUDED,
+    STATUS_MISSING,
+    claim_status,
+    interval_return,
+    market_beta,
+    residual_return,
+    turnover_deviation,
+    turnover_share,
+)
+
+
+def _prices(start: str, closes: list[float]) -> pd.DataFrame:
+    dates = pd.bdate_range(start, periods=len(closes))
+    return pd.DataFrame({"trade_date": dates, "close": closes})
+
+
+def test_interval_return_stays_empty_without_both_ends():
+    prices = _prices("2026-01-05", [10.0, 11.0, 12.0])
+    assert interval_return(prices, "2026-01-05", "2026-01-07") == 12.0 / 10.0 - 1.0
+    assert interval_return(prices, "2025-12-01", "2026-01-07") is None
+    assert interval_return(pd.DataFrame(), "2026-01-05", "2026-01-07") is None
+
+
+def test_short_sample_leaves_beta_and_turnover_deviation_empty():
+    stock = _prices("2026-01-05", [10.0 + i * 0.1 for i in range(20)])
+    index = _prices("2026-01-05", [100.0 + i * 0.2 for i in range(20)])
+    assert market_beta(stock, index) is None
+    shares = pd.Series([0.01, 0.012, 0.011], index=pd.bdate_range("2026-01-05", periods=3))
+    assert turnover_deviation(shares, "2026-01-07") is None
+    assert turnover_share(10.0, None) is None
+    assert turnover_share(10.0, 0.0) is None
+
+
+def test_residual_is_not_named_alpha_and_missing_factor_returns_stay_empty():
+    assert residual_return(0.10, 0.04) == 0.10 - 0.04
+    assert residual_return(0.10, None) is None
+    from research import macro
+
+    source = open(macro.__file__, encoding="utf-8").read()
+    assert "残差" in source
+    assert "alpha" not in source.split("def residual_return", 1)[1].split("def ", 1)[0]
+
+
+def test_claim_without_source_or_date_is_excluded():
+    assert claim_status("", "2026-12-01") == STATUS_EXCLUDED
+    assert claim_status("公司公告", "") == STATUS_EXCLUDED
+    assert claim_status("公司公告", "2026-12-01") == "可验证"
+    assert STATUS_MISSING == "缺数据"

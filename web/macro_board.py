@@ -1,0 +1,312 @@
+"""宏观拆解：按对象和区间做八节交互。缺数留空，残差不写成 alpha。"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+_ROOT = str(Path(__file__).resolve().parent.parent)
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
+from hithink_market import HithinkApiError, fetch_daily_bars, has_api_key
+from load import list_valuations
+from research.macro import (
+    PSEUDO_ALPHA_SOURCES,
+    RESIDUAL_GATES,
+    STATUS_EXCLUDED,
+    STATUS_MISSING,
+    capex_alert,
+    cell,
+    claim_status,
+    interval_return,
+    market_beta,
+    market_contribution,
+    residual_return,
+    scenario_gap,
+    turnover_deviation,
+    turnover_share,
+)
+
+PRESETS = (
+    ("600519.SH", "贵州茅台"),
+    ("000001.SZ", "平安银行"),
+    ("300750.SZ", "宁德时代"),
+    ("601318.SH", "中国平安"),
+    ("600941.SH", "中国移动"),
+)
+
+
+def render_macro_board() -> None:
+    st.subheader("宏观拆解")
+    st.caption(
+        "这一页只展示已计算和已标注来源的格子。质量、价值、成长打分仍在原来的标签里。"
+        "残差不是 alpha。A 股规模效应强、价值效应弱，价值用账面市值比，不用美股因子口径。"
+    )
+    kind = st.radio("对象", ["股票", "行业", "ETF"], horizontal=True, key="macro_kind")
+    labels = {code: f"{code}  {name}" for code, name in PRESETS}
+    code = st.selectbox("股票", options=[item[0] for item in PRESETS], format_func=lambda key: labels[key], key="macro_code")
+    start = st.date_input("开始日", value=pd.Timestamp("2025-12-29"), key="macro_start")
+    end = st.date_input("结束日", value=pd.Timestamp("2026-12-29"), key="macro_end")
+    if not st.button("生成拆解", key="macro_run"):
+        st.info("选好对象和区间后点生成拆解。行业和全市场成交额没有缓存时，对应格子留空。")
+        return
+
+    stock_bars, index_bars, load_note = _load_prices(code, start, end)
+    stock_ret = interval_return(stock_bars, start, end)
+    market_ret = interval_return(index_bars, start, end)
+    beta = market_beta(stock_bars, index_bars)
+    contribution = market_contribution(beta, market_ret)
+    residual = residual_return(stock_ret, contribution)
+    valuation = _valuation_for(code)
+
+    _section_attribution(stock_ret, market_ret, beta, contribution, residual, load_note)
+    _section_quadrant(stock_bars)
+    _section_claims()
+    _section_chain()
+    _section_four_steps()
+    _section_crowding(stock_bars)
+    _section_counterfactual(valuation)
+    _section_tool(kind)
+    _section_gaps(kind, load_note, valuation is not None)
+
+
+def _load_prices(code: str, start, end) -> tuple[pd.DataFrame, pd.DataFrame, str]:
+    stock = pd.DataFrame()
+    index = pd.DataFrame()
+    notes = []
+    window = max(40, (pd.Timestamp(end) - pd.Timestamp(start)).days + 420)
+    if has_api_key():
+        try:
+            stock = fetch_daily_bars(code, window_days=window, adjust="forward").bars
+        except (HithinkApiError, ValueError, OSError) as exc:
+            notes.append(f"股票日线没有取到：{exc}")
+    else:
+        notes.append("没有同花顺 Key，股票日线留空。")
+    index = _cached_index(start, end)
+    if index.empty:
+        notes.append("本地没有沪深300日线缓存，市场收益和 beta 留空。")
+    return stock, index, " ".join(notes)
+
+
+def _cached_index(start, end) -> pd.DataFrame:
+    path = Path(_ROOT) / "data" / "cache" / "index_daily" / "000300.SH.parquet"
+    if not path.exists():
+        folder = Path(_ROOT) / "data" / "cache" / "index_daily"
+        matches = sorted(folder.glob("*000300*")) if folder.exists() else []
+        if not matches:
+            return pd.DataFrame()
+        path = matches[0]
+    frame = pd.read_parquet(path)
+    if "trade_date" not in frame.columns or "close" not in frame.columns:
+        return pd.DataFrame()
+    frame["trade_date"] = pd.to_datetime(frame["trade_date"])
+    lookback = pd.Timestamp(start) - pd.Timedelta(days=420)
+    return frame.loc[frame["trade_date"].between(lookback, pd.Timestamp(end))].copy()
+
+
+def _valuation_for(code: str):
+    found = [item for item in list_valuations() if item.code == code]
+    if not found:
+        return None
+    return sorted(found, key=lambda item: item.asof)[-1]
+
+
+def _show_cells(rows: list) -> None:
+    table = pd.DataFrame(
+        [
+            {
+                "项目": item.label,
+                "数值": "" if item.value is None else f"{item.value:.4f}",
+                "状态": item.status,
+                "说明": item.note,
+            }
+            for item in rows
+        ]
+    )
+    st.dataframe(table, width="stretch", hide_index=True)
+
+
+def _section_attribution(stock_ret, market_ret, beta, contribution, residual, load_note) -> None:
+    st.markdown("### 一、收益归因")
+    st.markdown(
+        "拆解式是 `R − Rf = α + β(MKT−Rf) + s·SMB + h·HML + r·RMW + c·CMA + ε`。"
+        "MKT 是市场，SMB 是规模，HML 是账面市值比，RMW 是盈利，CMA 是投资。"
+        "仓库没有这五条因子收益序列，所以不做回归，也不把特征当成因子收益。"
+    )
+    _show_cells(
+        [
+            cell("对象区间收益", stock_ret, "缺起点或终点收盘价"),
+            cell("沪深300区间收益", market_ret, "缺指数收盘价。无风险利率序列也缺失，超额先不对 Rf"),
+            cell("市场 beta", beta, "共同交易周不足 52 周"),
+            cell("市场 beta 贡献", contribution, "beta 或市场收益缺失"),
+            cell("规模暴露", None, "缺截面总市值，且没有 SMB 收益序列"),
+            cell("账面市值比暴露", None, "缺已公告净资产或总市值。这里不用 PE"),
+            cell("盈利暴露", None, "缺已公告净利润或净资产"),
+            cell("投资暴露", None, "缺相邻两年已公告总资产"),
+            cell("残差", residual, "对象收益或市场贡献缺失"),
+        ]
+    )
+    if load_note:
+        st.caption(load_note)
+    st.caption("Brinson 回答做了什么配置；因子归因回答实际上押了什么暴露。上表的市场贡献是 beta 乘以市场收益，不是完整五因子回归。")
+    st.markdown("**残差还不能称为能力。伪 alpha 来源：**")
+    for line in PSEUDO_ALPHA_SOURCES:
+        st.markdown(f"- {line}")
+    st.markdown("**剩余部分要过这些检验：**")
+    for line in RESIDUAL_GATES:
+        st.markdown(f"- {line}")
+
+
+def _section_quadrant(stock_bars: pd.DataFrame) -> None:
+    st.markdown("### 二、先定性上涨原因")
+    horizon = st.radio("利好期限", ["短期", "长期"], horizontal=True, key="macro_horizon")
+    flow = st.radio("资金", ["资金轮换", "结构性资金买入"], horizontal=True, key="macro_flow")
+    st.write(f"当前勾选：{horizon} × {flow}。这是定性，不是计算结论。")
+    amount = None
+    market_amount = None
+    if stock_bars is not None and not stock_bars.empty and "turnover" in stock_bars.columns:
+        amount = float(pd.to_numeric(stock_bars["turnover"], errors="coerce").dropna().iloc[-1]) if stock_bars["turnover"].notna().any() else None
+    share = turnover_share(amount, market_amount)
+    deviation = turnover_deviation(None, pd.Timestamp.today())
+    _show_cells(
+        [
+            cell("最近一日成交额占比", share, "缺全市场成交额，不能用单只成交额代替占比"),
+            cell("成交额占比相对 36 个月偏离", deviation, "没有 36 个月的占比序列"),
+            cell("ETF 净流入", None, "公开接口不提供宽基 ETF 净流入"),
+            cell("两融占比", None, "现有网关没有两融字段"),
+        ]
+    )
+    st.caption("若成交额占比下降、而你勾了结构性买入，这个象限不成立。ETF 净流入或两融若与勾选相反，同样不成立。")
+
+
+def _section_claims() -> None:
+    st.markdown("### 三、再验证利好真实性")
+    st.caption("没有一手来源和日期的行标为不入决策。")
+    claimed = st.text_input("宣称的", key="macro_claim")
+    source = st.text_input("一手来源", key="macro_source", placeholder="公司公告、财报、行业协会或交易所文件")
+    announced = st.text_input("日期", key="macro_date", placeholder="YYYY-MM-DD")
+    verified = st.text_input("可验证的", key="macro_verified")
+    unverified = st.text_input("不可验证的", key="macro_unverified")
+    status = claim_status(source, announced) if claimed.strip() else STATUS_MISSING
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "宣称的": claimed or "",
+                    "可验证的": verified or "",
+                    "不可验证的": unverified or "",
+                    "来源": source or "",
+                    "日期": announced or "",
+                    "状态": status if claimed.strip() else STATUS_MISSING,
+                }
+            ]
+        ),
+        width="stretch",
+        hide_index=True,
+    )
+    if claimed.strip() and status == STATUS_EXCLUDED:
+        st.warning("这一行没有一手来源或日期，不入决策。")
+
+
+def _section_chain() -> None:
+    st.markdown("### 四、产业链与上下游")
+    wave = st.selectbox("层次", ["第一波涨", "第二波涨", "风险点"], key="macro_wave")
+    role = st.selectbox("环节判断", ["真受益", "概念牵连", "产能扩张先反噬"], key="macro_role")
+    capex = st.number_input("资本开支增幅", value=None, key="macro_capex", placeholder="例如 0.6 表示 60%")
+    st.write(f"{wave}：{role}。资本开支：{capex_alert(None if capex is None else float(capex))}。")
+    st.caption("资本开支增幅超过 50% 标警惕。跨界公告潮和 18 个月后的产能，要靠公告日期核对，这里不自动下结论。")
+
+
+def _section_four_steps() -> None:
+    st.markdown("### 五、四步判断")
+    st.text_area("基本面好不好", key="macro_step1")
+    st.text_area("短期和长期潜在回报", key="macro_step2")
+    st.text_area("实际落地产出", key="macro_step3")
+    st.text_area("上下游牵连企业", key="macro_step4")
+    falsify = st.text_input("什么可观测证据会推翻以上判断", key="macro_falsify")
+    if not falsify.strip():
+        st.info("推翻条件还空着，这一页的结论未完成。")
+
+
+def _section_crowding(stock_bars: pd.DataFrame) -> None:
+    st.markdown("### 六、热度与基本面")
+    del stock_bars
+    _show_cells(
+        [
+            cell("沪深300非金融共识行业权重", None, "缺指数行业权重。11%–15%，或从低点扩张 3 倍，才进入警戒"),
+            cell("主动偏股型公募持仓集中度", None, "缺公募持仓。45%–50% 才标重视"),
+            cell("成交额占比相对 36 个月偏离", None, "缺全市场成交额和 36 个月序列。超过 2 个标准差才标高位"),
+            cell("两融余额及行业两融占比", None, "缺两融余额"),
+        ]
+    )
+    st.caption("轮动过快或过慢都会抬高风险。热度只决定还能不能加，基本面才决定跌了敢不敢拿。不把价格高低点当成结论。")
+
+
+def _section_counterfactual(valuation) -> None:
+    st.markdown("### 七、反事实推演")
+    price = None
+    gaps = {"兑现": None, "中性": None, "落空": None}
+    if valuation is not None and not valuation.scenarios.empty:
+        price = _number((valuation.assumptions.get("fundamentals") or {}).get("price"))
+        for name, scenario in (("兑现", "bull"), ("中性", "base"), ("落空", "bear")):
+            matched = valuation.scenarios.loc[valuation.scenarios["scenario"].astype(str).eq(scenario)]
+            per_share = _number(matched["per_share"].iloc[0]) if not matched.empty and "per_share" in matched.columns else None
+            gaps[name] = scenario_gap(price, per_share)
+    rows = []
+    for name in ("兑现", "中性", "落空"):
+        gap = gaps[name]
+        rows.append(
+            {
+                "档": name,
+                "相对现价": "" if gap is None else f"{gap:.2%}",
+                "状态": STATUS_MISSING if gap is None else "已计算",
+                "说明": "没有已发布估值，跌幅留空" if gap is None else "用已发布情景每股价值相对现价",
+            }
+        )
+    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+    st.caption("故事讲得很好但产出不好的迹象：营收、毛利率或经营现金流没有跟上公告。热度退潮而估值没有盈利支撑时，价格会先回到已发布的情景，而不是回到故事。")
+
+
+def _section_tool(kind: str) -> None:
+    st.markdown("### 八、工具分工")
+    if kind == "ETF":
+        st.write("ETF 做的是板块配置和板块轮动，不按个股价值投资来判断。")
+        return
+    st.write("个股要做价值投资，先核对这些项目：收入、毛利率、经营现金流、资本开支、客户或试验数据。")
+    st.text_area("如果跌 40%，凭什么加仓而不是卖出", key="macro_add")
+    if kind == "行业":
+        st.caption("行业对象先看板块，不把行业涨跌写成单一个股的价值。")
+
+
+def _section_gaps(kind: str, load_note: str, has_valuation: bool) -> None:
+    st.markdown("### 尚缺的一手数据")
+    gaps = [
+        "Fama-French 五条因子的 A 股收益序列，以及同期无风险利率。",
+        "对象和全市场的日成交额，至少连续 36 个月。",
+        "沪深300非金融行业权重、主动偏股公募持仓、两融余额。",
+        "宣称对应的公告原文、日期，以及收入、份额、资本开支的报表数字。",
+    ]
+    if kind == "行业":
+        gaps.append("该行业的成分股名单和成分成交额。")
+    if not has_valuation:
+        gaps.append("这只股票已发布的三情景估值。")
+    if load_note:
+        gaps.append(load_note)
+    for item in gaps:
+        st.markdown(f"- {item}")
+
+
+def _number(value: object) -> float | None:
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if pd.isna(number):
+        return None
+    return number
