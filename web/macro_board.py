@@ -1,4 +1,4 @@
-"""宏观拆解：按对象和区间做八节交互。缺数留空，残差不写成 alpha。"""
+"""Fama-French 五因子模型：按对象和区间做八节交互。缺数留空，残差不写成 alpha。"""
 
 from __future__ import annotations
 
@@ -20,7 +20,10 @@ from research.factor_cases import (
     company_markdown,
     comparison_rows,
     load_snapshot,
+    model_brief,
     pct,
+    rate_pct,
+    risk_free_markdown,
 )
 from research.macro import (
     PSEUDO_ALPHA_SOURCES,
@@ -49,11 +52,20 @@ PRESETS = (
 
 
 def render_macro_board() -> None:
-    st.subheader("宏观拆解")
+    st.subheader("Fama-French 五因子模型")
     st.caption(
         "这一页只展示已计算和已标注来源的格子。质量、价值、成长打分仍在原来的标签里。"
         "残差不是 alpha。A 股规模效应强、价值效应弱，价值用账面市值比，不用美股因子口径。"
     )
+    snapshot_for_brief = load_snapshot(Path(_ROOT) / "web" / "factor_cases.json")
+    _render_guide(model_brief())
+    _render_guide(risk_free_markdown(snapshot_for_brief))
+    rf = snapshot_for_brief.get("risk_free") or {}
+    if rf:
+        st.caption(
+            f"当前短端无风险利率取三个月国债收益率 {rate_pct(rf.get('tenor_3m'))}，"
+            f"曲线日期 {rf.get('curve_date')}。"
+        )
     with st.expander("五因子怎么分析一家公司或一个行业", expanded=False):
         _render_guide(_guide_text())
     _render_factor_cases()
@@ -157,7 +169,7 @@ def _section_attribution(stock_ret, market_ret, beta, contribution, residual, lo
     _show_cells(
         [
             cell("对象区间收益", stock_ret, "缺起点或终点收盘价"),
-            cell("沪深300区间收益", market_ret, "缺指数收盘价。无风险利率序列也缺失，超额先不对 Rf"),
+            cell("沪深300区间收益", market_ret, "缺指数收盘价"),
             cell("市场 beta", beta, "共同交易周不足 52 周"),
             cell("市场 beta 贡献", contribution, "beta 或市场收益缺失"),
             cell("规模暴露", None, "缺截面总市值，且没有 SMB 收益序列"),
@@ -302,7 +314,7 @@ def _section_tool(kind: str) -> None:
 def _section_gaps(kind: str, load_note: str, has_valuation: bool) -> None:
     st.markdown("### 尚缺的一手数据")
     gaps = [
-        "Fama-French 五条因子的 A 股收益序列，以及同期无风险利率。",
+        "Fama-French 五条因子的 A 股收益序列。",
         "对象和全市场的日成交额，至少连续 36 个月。",
         "沪深300非金融行业权重、主动偏股公募持仓、两融余额。",
         "宣称对应的公告原文、日期，以及收入、份额、资本开支的报表数字。",

@@ -1,4 +1,4 @@
-"""宏观拆解的纯计算。输入不足时返回空，不填默认值，也不把残差写成 alpha。"""
+"""Fama-French 五因子模型的纯计算。输入不足时返回空，不填默认值，也不把残差写成 alpha。"""
 
 from __future__ import annotations
 

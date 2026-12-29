@@ -22,7 +22,7 @@ MEANINGS: tuple[tuple[str, str, str], ...] = (
     (
         r"R_f",
         "无风险利率",
-        "同期把钱放在无风险资产上能拿到的收益。没有这条序列时，超额收益留空，页面先直接比较原始涨跌，并写明还没减无风险利率。",
+        "同期把钱放在国债上能拿到的收益。本页用中债国债收益率。当前短端看三个月，案例区间接近一年，用区间起点的一年期收益率近似这段无风险收益。",
     ),
     (
         r"R_i - R_f",
@@ -120,6 +120,13 @@ def load_snapshot(path: Path | None = None) -> dict:
     return payload if isinstance(payload, dict) else {}
 
 
+def rate_pct(value: object) -> str:
+    number = _number(value)
+    if number is None:
+        return "留空"
+    return f"{number:.4%}"
+
+
 def pct(value: object) -> str:
     number = _number(value)
     if number is None:
@@ -146,6 +153,45 @@ def beta_text(value: object) -> str:
     if number is None:
         return "留空"
     return f"{number:.2f}"
+
+
+def model_brief() -> str:
+    return "\n".join(
+        [
+            "## 这个模型的意义",
+            "",
+            "Fama-French 五因子模型用来拆一段收益从哪里来。它不给公司估一个内在价值。它问的是：这段涨跌里，有多少是市场带动，有多少是规模、账面市值比、盈利和投资这些风格，剩下多少还解释不了。",
+            "",
+            "## 它会产生什么结果",
+            "",
+            "完整结果包括对象收益、无风险收益、超额收益、市场 beta、四个风格载荷、各因子贡献，以及回归截距 alpha。本页现在能给出的是：区间收益、中债国债收益率、超额收益、市场 beta、市场贡献、四个特征和残差。SMB、HML、RMW、CMA 的收益序列还没有，所以因子贡献和 alpha 留空。残差不是 alpha。",
+            "",
+            "## 对价值判断有什么影响",
+            "",
+            "它改变的是你怎么读涨跌，不代替估值。股票涨了或跌了，先看是不是大盘和风格带着走，再回到收入、利润、现金流和价格。账面市值比高，只说明特征靠近价值一侧，不等于现在便宜到可以买。残差大，也不等于有选股能力。质量、价值、成长打分仍是另一套排序。价值判断仍要看已公告报表、情景估值和现价之间的差距。",
+            "",
+        ]
+    )
+
+
+def risk_free_markdown(snapshot: dict) -> str:
+    rf = snapshot.get("risk_free") or {}
+    if not rf:
+        return "无风险利率还没有写入快照。"
+    return "\n".join(
+        [
+            "## 国内无风险利率",
+            "",
+            f"来源：{rf.get('source')}。曲线日期 {rf.get('curve_date')}。{rf.get('published_note')}。",
+            "",
+            f"- 当前三个月国债收益率 {rate_pct(rf.get('tenor_3m'))}。中债说明里，三个月期限国债收益率是计算 SDR 利率的人民币代表性利率。",
+            f"- 当前一年期国债收益率 {rate_pct(rf.get('tenor_1y'))}。",
+            f"- 当前十年期国债收益率 {rate_pct(rf.get('tenor_10y'))}。这是更长的利率，估值折现里的无风险利率与它同类，但不和本页短端利率混用。",
+            "",
+            f"案例区间 {snapshot.get('price_start')} 到 {snapshot.get('price_end')} 接近一年。这段无风险收益用区间起点 {rf.get('interval_start')} 的一年期国债收益率 {rate_pct(rf.get('interval_return'))} 近似。超额收益等于区间收益减去这个数。",
+            "",
+        ]
+    )
 
 
 def meaning_markdown() -> str:
@@ -194,7 +240,7 @@ def company_markdown(snapshot: dict, case: dict) -> str:
         "",
         "### 第 2 步：先看自己涨了多少，大盘涨了多少",
         "",
-        f"{case.get('name')} 区间收益是 {pct(case.get('stock_return'))}。沪深300同期是 {market}。无风险利率序列缺失，所以这里还没计算超额收益。",
+        f"{case.get('name')} 区间收益是 {pct(case.get('stock_return'))}。沪深300同期是 {market}。这段无风险收益按 {rate_pct(snapshot.get('risk_free', {}).get('interval_return') if isinstance(snapshot.get('risk_free'), dict) else None)} 近似。公司超额收益是 {pct(case.get('excess_return'))}，市场超额收益是 {pct(snapshot.get('market_excess_return'))}。",
         "",
         _relative_sentence(case, snapshot),
         "",
@@ -220,7 +266,7 @@ def company_markdown(snapshot: dict, case: dict) -> str:
         "",
         "### 第 5 步：问这段时间市场奖励了哪种特征",
         "",
-        "SMB、HML、RMW、CMA 的收益序列都缺失，无风险利率也缺失。这一步停住。四个载荷留空，四项因子贡献留空。不能用特征的高低代替因子收益。",
+        "SMB、HML、RMW、CMA 的收益序列仍然缺失。这一步停住。四个载荷留空，四项因子贡献留空。不能用特征的高低代替因子收益。无风险利率已经补上，但它只能用来算超额收益，不能代替因子收益。",
         "",
         "### 第 6 步：最后才看残差",
         "",
@@ -264,6 +310,8 @@ def document_markdown(snapshot: dict) -> str:
             "",
             f"价格区间 {snapshot.get('price_start')} 到 {snapshot.get('price_end')}，前复权。总市值日期 {snapshot.get('market_cap_date')}。分析日 {snapshot.get('asof')}。",
             "",
+            model_brief(),
+            risk_free_markdown(snapshot),
             meaning_markdown(),
             "## 五家公司对照",
             "",
@@ -319,6 +367,7 @@ def comparison_rows(snapshot: dict) -> list[dict[str, str]]:
                 "区间收益": pct(case.get("stock_return")),
                 "beta": beta_text(case.get("beta")),
                 "市场贡献": pct(case.get("market_contribution")),
+                "超额收益": pct(case.get("excess_return")),
                 "残差": pct(case.get("residual")),
                 "总市值": yi(case.get("total_mv")),
                 "年报账面市值比": ratio(case.get("book_to_market_annual")),

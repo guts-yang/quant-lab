@@ -836,7 +836,7 @@ if snapshots:
         st.warning("当前是示例数据，用来看页面长什么样。发布真实截面后，这个日期会从列表里消失。")
 
 holding_tab, reject_tab, backtest_tab, etf_rot_tab, research_tab, valuation_tab, chan_tab, structure_tab, pulsen_tab, macro_tab, book_tab, about_tab = st.tabs(
-    ["候选持仓", "为什么没入选", "回测", "ETF 轮动", "研究结论", "估值", "缠论", "分型与价格结构", "PulseN", "宏观拆解", "交易清单", "这些数字怎么来的"]
+    ["候选持仓", "为什么没入选", "回测", "ETF 轮动", "研究结论", "估值", "缠论", "分型与价格结构", "PulseN", "Fama-French 五因子模型", "交易清单", "这些数字怎么来的"]
 )
 with holding_tab:
     if snapshot is None:

@@ -1,4 +1,4 @@
-"""宏观拆解的合成数据测试。不访问网络。"""
+"""Fama-French 五因子模型的合成数据测试。不访问网络。"""
 
 import json
 from pathlib import Path
@@ -71,7 +71,13 @@ def test_factor_cases_keep_residual_separate_from_alpha():
     names = [case["name"] for case in snapshot["cases"]]
     assert names == ["工业富联", "沪电股份", "东方海洋", "电科网安", "天融信"]
     assert snapshot["factor_returns"] == {"SMB": None, "HML": None, "RMW": None, "CMA": None}
-    assert snapshot["risk_free"] is None
+    risk_free = snapshot["risk_free"]
+    assert risk_free["curve_date"] == "2026-12-29"
+    assert risk_free["tenor_3m"] == 0.009314
+    assert risk_free["tenor_1y"] == 0.010369
+    assert risk_free["tenor_10y"] == 0.015313
+    assert risk_free["interval_return"] == 0.013322
+    assert "中债国债收益率曲线" in risk_free["source"]
     for case in snapshot["cases"]:
         assert case["alpha"] is None
         assert case["residual"] is not None
@@ -82,6 +88,9 @@ def test_factor_cases_keep_residual_separate_from_alpha():
     assert "\\[" not in text
     assert "残差不是 alpha" in text
     assert "物理意义" in text
+    assert "这个模型的意义" in text
+    assert "对价值判断有什么影响" in text
+    assert "0.9314%" in text
     assert "factor_cases.json" in board
     assert "st.latex" in board
     from research.factor_cases import company_markdown
