@@ -121,7 +121,7 @@ def render_macro_board() -> None:
         return
     st.subheader("Fama-French 五因子模型")
     st.caption(
-        "这一页只展示已计算和已标注来源的格子。质量、价值、成长打分仍在原来的标签里。"
+        "这一页只展示已计算和已标注来源的格子。"
         "残差不是 alpha。A 股规模效应强、价值效应弱，价值用账面市值比，不用美股因子口径。"
     )
     snapshot_for_brief = load_snapshot(Path(_ROOT) / "web" / "factor_cases.json")

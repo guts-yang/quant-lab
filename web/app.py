@@ -41,19 +41,37 @@ from charts import (
     sensitivity_frame,
     skipped_value_note,
 )
-from labels import FACTOR_LABELS, MISSING, factor_rows, format_score, holdings_view, pool_view, reason_label, rejected_view
+from labels import MISSING
 from macro_board import render_macro_board
-from load import (
-    Snapshot,
-    filter_rows,
-    list_backtests,
-    list_books,
-    list_chan,
-    list_research,
-    list_valuations,
-    outside_holdings,
-    visible_snapshots,
-)
+from load import list_chan, list_valuations
+
+_DCF_CASE = {
+    "name": "中国移动",
+    "code": "600941.SH",
+    "asof": "2026-11-10",
+    "industry": "电信运营",
+    "price": 101.55,
+    "market_cap": "22,038.6 亿",
+    "revenue": "10,358.2 亿",
+    "net_profit": "1,279.4 亿",
+    "fcf": "1,140.3 亿",
+    "discount": "6.00%",
+    "net_margin": "12.4%",
+    "cash_conversion": "92.7%",
+    "roe": "10.0%",
+    "bear_value": 92.35,
+    "bear_gap": "-9.1%",
+    "bull_value": 306.70,
+    "bull_gap": "+202.0%",
+    "bull_tv_share": "85%",
+    "fallback_growth": "6.5%",
+}
+
+_CHAN_PERIODS = {
+    "development": "开发样本",
+    "validation": "验证样本",
+    "holdout": "锁定样本外",
+}
 
 
 def _supported(widget, **wanted):
@@ -62,154 +80,17 @@ def _supported(widget, **wanted):
     return {key: value for key, value in wanted.items() if key in accepted}
 
 
-def _render_holdings(snapshot: Snapshot) -> None:
-    holdings = snapshot.holdings
-    top_n = int(snapshot.summary.get("top_n") or len(holdings) or 8)
-    kept = int(snapshot.summary.get("kept") or 0)
-    first, second, third = st.columns(3)
-    first.metric("通过排雷", f"{kept} 只")
-    second.metric("列出前几名", f"{min(top_n, len(holdings))} 只")
-    leader = ""
-    if not holdings.empty and "composite" in holdings.columns:
-        leader = format_score(holdings.iloc[0].get("composite"))
-    third.metric("最高综合分", leader or MISSING)
-
-    if holdings.empty:
-        st.info("这一天没有选出股票。")
-        return
-
-    view = holdings_view(holdings)
-    st.dataframe(view, width="stretch", hide_index=True)
-    st.download_button(
-        "下载候选名单",
-        data=view.to_csv(index=False).encode("utf-8-sig"),
-        file_name=f"holdings-{snapshot.asof}.csv",
-        mime="text/csv",
-    )
-
-    options = holdings["ts_code"].astype(str).tolist()
-    names = holdings["name"].fillna("").astype(str).tolist() if "name" in holdings.columns else [""] * len(options)
-    choice = st.selectbox(
-        "看一只股票的财务数字",
-        options=options,
-        format_func=lambda code: _choice_label(code, options, names),
-    )
-    row = holdings.loc[holdings["ts_code"].astype(str).eq(choice)].iloc[0]
-    quality, value, growth = st.columns(3)
-    quality.metric("质量", format_score(row.get("quality_score")))
-    value.metric("价值", format_score(row.get("value_score")))
-    growth.metric("成长", format_score(row.get("growth_score")))
-    st.dataframe(factor_rows(row), width="stretch", hide_index=True)
-    st.caption("综合分是质量、价值、成长三块百分位的加权平均。毛利率波动越低，质量分越高。")
-
-
-def _render_rejections(snapshot: Snapshot) -> None:
-    kept = int(snapshot.summary.get("kept") or 0)
-    rejected_count = int(snapshot.summary.get("rejected") or len(snapshot.rejected))
-    left, right = st.columns(2)
-    left.metric("留下", f"{kept} 只")
-    right.metric("剔除", f"{rejected_count} 只")
-
-    reasons = snapshot.summary.get("reasons") or {}
-    chart = pd.DataFrame(
-        {"原因": [reason_label(key) for key in reasons], "家数": [int(reasons[key]) for key in reasons]}
-    )
-    chart = chart.loc[chart["家数"].gt(0)]
-    if chart.empty:
-        st.caption("这一天没有记录到剔除原因。")
-    else:
-        st.bar_chart(chart, x="原因", y="家数")
-
-    query = st.text_input("按代码或名称查找", placeholder="例如 000001 或公司简称")
-    rejected = filter_rows(snapshot.rejected, query)
-    pool = filter_rows(outside_holdings(snapshot), query)
-    if query.strip():
-        st.subheader("被剔除")
-        if rejected.empty:
-            st.caption("没有匹配的剔除记录。")
-        else:
-            st.dataframe(rejected_view(rejected), width="stretch", hide_index=True)
-    else:
-        st.caption("输入代码或名称后，可以看到每只股票命中的全部原因。")
-
-    top_n = int(snapshot.summary.get("top_n") or 8)
-    st.subheader("通过了排雷，没有进入前列")
-    st.caption(f"这些股票留在池子里。综合分只列出最高的 {top_n} 只作为候选。")
-    if pool.empty:
-        st.caption("没有落在候选名单之外的股票。")
-    else:
-        st.dataframe(pool_view(pool), width="stretch", hide_index=True)
-
-
-def _render_backtest() -> None:
-    runs = list_backtests()
-    if not runs:
-        st.info("还没有回测结果。本机运行 python -m backtest.engine --start YYYYMMDD --end YYYYMMDD，结果会写到 web/backtests。")
-        return
-    labels = {item.name: item.label for item in runs}
-    selected = st.selectbox("回测区间", options=[item.name for item in runs], format_func=lambda key: labels[key])
-    run = next(item for item in runs if item.name == selected)
-    if run.sample:
-        st.warning(str(run.summary.get("note") or "当前是合成价格示例，不是历史业绩。"))
-    summary = run.summary
-    cagr, drawdown, sharpe, calmar = st.columns(4)
-    cagr.metric("年化", _percent(summary.get("cagr")))
-    drawdown.metric("最大回撤", _percent(summary.get("max_drawdown")))
-    sharpe.metric("夏普", _number(summary.get("sharpe")))
-    calmar.metric("卡玛", _number(summary.get("calmar")))
-    st.caption(
-        "初始资金 %s 元，目标持仓 %s 只。卖出印花税、最低 5 元佣金和 0.1%% 滑点已计入。"
-        "价格收益不含分红复权。"
-        % (summary.get("capital", 40000), summary.get("top_n", 8))
-    )
-    if not run.equity.empty:
-        curve = run.equity.copy()
-        curve["trade_date"] = pd.to_datetime(curve["trade_date"])
-        st.line_chart(curve.set_index("trade_date")["equity"])
-    if run.trades.empty:
-        st.caption("这段区间没有成交。")
-        return
-    view = run.trades.copy()
-    view["trade_date"] = pd.to_datetime(view["trade_date"]).dt.strftime("%Y-%m-%d")
-    rename = {"trade_date": "日期", "ts_code": "代码", "side": "方向", "shares": "股数", "price": "价格", "reason": "原因"}
-    view["side"] = view["side"].map({"buy": "买入", "sell": "卖出"}).fillna(view["side"])
-    view["reason"] = view["reason"].map({"stop": "止损", "rebalance": "调仓"}).fillna(view["reason"])
-    st.dataframe(view.rename(columns=rename), width="stretch", hide_index=True)
-
-
 def _percent(value: object) -> str:
     if value is None or (isinstance(value, float) and pd.isna(value)):
         return MISSING
     return f"{float(value) * 100:.1f}%"
 
 
-def _number(value: object) -> str:
-    if value is None or (isinstance(value, float) and pd.isna(value)):
-        return MISSING
-    return f"{float(value):.2f}"
-
-
-def _render_about(snapshot: Snapshot) -> None:
-    weights = snapshot.summary.get("weights") or {"quality": 0.4, "value": 0.3, "growth": 0.3}
-    quality = int(round(float(weights.get("quality", 0.4)) * 100))
-    value = int(round(float(weights.get("value", 0.3)) * 100))
-    growth = int(round(float(weights.get("growth", 0.3)) * 100))
-    st.markdown(
-        f"""
-综合分按 **质量 {quality}%、价值 {value}%、成长 {growth}%** 加权。每一块先在当天的股票池里做百分位，再取平均。
-
-财务数字要等到实际公告日才使用。报告期结束、或者交易所规定的披露截止日，都不会提前当成已经公布。
-
-页面上的利润和净资产除以截面日总市值，不用数据源里现成的市盈率和市净率。股息率用过去一年已经实施的现金分红。毛利率波动看最近已公告的毛利率有多散，越稳越好。
-
-行业中位数用的是当前行业分类。拿它去填更早的截面时，行业变更会带来一点偏差。
-
-净利润断层没有使用一致预期：最近 120 天内最新一份已公告财报，只有单季扣非同比为正时，才记录披露日后第一个交易日的开盘跳空。
-
-数据只到前一个交易日，页面不提供实时行情，也不下单。
-"""
-    )
-    st.caption("原始指标：" + "、".join(FACTOR_LABELS.values()))
+def _date_text(value: object) -> str:
+    text = str(value or "")
+    if len(text) == 8 and text.isdigit():
+        return f"{text[:4]}-{text[4:6]}-{text[6:]}"
+    return text or MISSING
 
 
 _DECISIONS = {
@@ -217,30 +98,6 @@ _DECISIONS = {
     "reject_current_definition": "当前定义未通过",
     "evidence_insufficient": "证据不足",
 }
-
-
-def _render_research() -> None:
-    runs = list_research()
-    if not runs:
-        st.info(
-            "还没有研究报告。本机运行 python -m research.report 后，再运行 python -m strategy.publish_site。"
-        )
-        return
-    selected = st.selectbox("研究编号", options=[item.name for item in runs])
-    run = next(item for item in runs if item.name == selected)
-    decision = str(run.summary.get("decision") or "")
-    st.metric("决策", _DECISIONS.get(decision, decision or MISSING))
-    reasons = run.summary.get("reasons") or []
-    if reasons:
-        st.markdown("\n".join(f"- {reason}" for reason in reasons))
-    if not run.rank_ic.empty:
-        st.subheader("Rank IC")
-        st.dataframe(run.rank_ic, width="stretch", hide_index=True)
-    if not run.stress.empty:
-        st.subheader("压力测试")
-        st.dataframe(run.stress, width="stretch", hide_index=True)
-    if run.report:
-        st.markdown(run.report)
 
 
 def _render_price_history(run) -> None:
@@ -373,14 +230,121 @@ def _valuation_title(run) -> str:
     return security_label(company or None, run.code)
 
 
-def _render_valuations() -> None:
+def _render_dcf_case() -> None:
+    case = _DCF_CASE
+    st.subheader(f"{case['name']}（{case['code']}）DCF 案例")
+    st.caption(
+        f"截面日 {case['asof']}。下面的数字来自已经发布的股权现金流估值，"
+        "页面不重新估算，缺数就留空。研究展示不构成投资建议。"
+    )
+    st.markdown(
+        """
+DCF 要回答的问题是：按这家公司已经公告的报表，未来还能分给股东的现金，折回今天值多少钱。
+先看经营数字，再看三情景假设，最后才对照现价。
+"""
+    )
+    price, cap, revenue, profit = st.columns(4)
+    price.metric("现价", f"{case['price']:.2f} 元")
+    cap.metric("总市值", case["market_cap"])
+    revenue.metric("TTM 收入", case["revenue"])
+    profit.metric("TTM 归母净利", case["net_profit"])
+    fcf, rate, margin, cash = st.columns(4)
+    fcf.metric("TTM 自由现金流", case["fcf"])
+    rate.metric("基准折现率", case["discount"])
+    margin.metric("TTM 净利率", case["net_margin"])
+    cash.metric("现金转换率中位数", case["cash_conversion"])
+
+    st.markdown("#### 1. 先看已经公告的经营数字")
+    st.write(
+        f"{case['name']}是{case['industry']}公司。到 {case['asof']}，过去一年收入 "
+        f"{case['revenue']}，归母净利 {case['net_profit']}，自由现金流 {case['fcf']}。"
+        f"净利率 {case['net_margin']}，现金转换率中位数 {case['cash_conversion']}，"
+        f"配对 ROE {case['roe']}。这些数字来自已经公告的财务报表，不是预测。"
+    )
+
+    st.markdown("#### 2. 再看这份估值怎么算")
+    st.write(
+        "这份已发布结果按股权现金流折现：把未来分给股东的现金，用折现率折回今天，再除以股本，得到每股价值。"
+        f"基准折现率落在下限 {case['discount']}。起始增速要等再投资率算出来才能写入。"
+        "熊市、牛市用已经公告的历史增速，所以这两列有每股价值；基准的起始增速仍待审核，正式每股价值留空。"
+    )
+
+    st.markdown("#### 3. 三情景假设")
+    scenarios = pd.DataFrame(
+        [
+            {"情景": "熊市", "平均增速": "1.7%", "净利率路径": "12.4% → 13.1%", "折现率": "7.5%", "永续增速": "1.5%", "每股价值": "92.35", "相对现价": "-9.1%"},
+            {"情景": "基准", "平均增速": "无法计算", "净利率路径": "12.4% → 12.4%", "折现率": "6.0%", "永续增速": "2.5%", "每股价值": "无法计算", "相对现价": "无法计算"},
+            {"情景": "牛市", "平均增速": "6.5%", "净利率路径": "12.4% → 13.7%", "折现率": "5.0%", "永续增速": "3.0%", "每股价值": "306.70", "相对现价": "+202.0%"},
+        ]
+    )
+    st.dataframe(scenarios, width="stretch", hide_index=True)
+    st.caption("单位：元/股。基准的起始增速和每股价值留空，表里写成无法计算。")
+
+    chart = pd.DataFrame(
+        {
+            "情景": ["熊市", "牛市", "现价"],
+            "元/股": [case["bear_value"], case["bull_value"], case["price"]],
+        }
+    )
+    st.altair_chart(
+        alt.Chart(chart)
+        .mark_bar()
+        .encode(
+            x=alt.X("情景:N", sort=["熊市", "牛市", "现价"], title=None, axis=alt.Axis(labelAngle=0)),
+            y=alt.Y("元/股:Q", title="元/股"),
+            color=alt.Color(
+                "情景:N",
+                scale=alt.Scale(domain=["熊市", "牛市", "现价"], range=["#c2410c", "#1d4ed8", "#b42318"]),
+                legend=None,
+            ),
+            tooltip=["情景", alt.Tooltip("元/股:Q", format=".2f")],
+        )
+        .properties(height=280),
+        use_container_width=True,
+    )
+    st.caption("图里只画已经算出每股价值的情景。基准不补柱。")
+
+    figure = Path(_ROOT) / "docs" / "assets" / "china-mobile-dcf-20261110.svg"
+    if figure.exists():
+        st.image(str(figure), caption="已发布的中国移动 2026-11-10 DCF 情景图。")
+
+    st.markdown("#### 4. 对照现价")
+    bear, base, bull = st.columns(3)
+    bear.metric("熊市每股价值", f"{case['bear_value']:.2f} 元", case["bear_gap"])
+    base.metric("基准每股价值", "无法计算", "起始增速待审")
+    bull.metric("牛市每股价值", f"{case['bull_value']:.2f} 元", case["bull_gap"])
+    st.write(
+        f"熊市每股价值 {case['bear_value']:.2f} 元，比现价低 {case['bear_gap'].lstrip('-')}；"
+        f"牛市每股价值 {case['bull_value']:.2f} 元，比现价高 {case['bull_gap'].lstrip('+')}。"
+        f"牛市终值约占股权价值 {case['bull_tv_share']}，说明牛市结果很大一部分来自远期终值。"
+        f"起始增速的建议兜底是本公司 5 年收入复合增速 {case['fallback_growth']}，"
+        "审核通过前不进入基准估值。"
+    )
+
+    st.markdown("#### 5. 读这组数字时停在哪里")
+    st.markdown(
+        """
+- 基准情景正式价值留空，不能把熊市和牛市的中点当成基准价值。
+- 牛市折现率 5.0% 低于基准下限，配合 3.0% 永续增速，每股价值对终值很敏感。
+- 这是一次已发布估值案例，用来说明 DCF 怎么从报表走到每股价值。它不是买卖建议。
+"""
+    )
+
+
+def _render_published_valuations() -> None:
     runs = list_valuations()
     if not runs:
-        st.info(
-            "还没有估值。本机运行 python -m valuation.run --code 600519.SH --asof YYYYMMDD，"
-            "再运行 python -m strategy.publish_site。"
-        )
         return
+    with st.expander("本机已发布的其他估值", expanded=False):
+        _render_valuation_board(runs)
+
+
+def _render_valuations() -> None:
+    _render_dcf_case()
+    _render_published_valuations()
+
+
+def _render_valuation_board(runs) -> None:
     chains = available_chains(item.code for item in runs)
     st.subheader("估值机会排名")
     selected_chain = st.segmented_control(
@@ -591,48 +555,106 @@ def _render_valuation_charts(run) -> None:
         st.caption("基准情景附近的每股价值。中间一格是当前折现率和起始增速。")
 
 
+def _chan_period_table(run) -> pd.DataFrame:
+    if run.periods.empty:
+        return pd.DataFrame()
+    rows = []
+    for record in run.periods.to_dict(orient="records"):
+        period = str(record.get("period") or "")
+        rows.append(
+            {
+                "样本": _CHAN_PERIODS.get(period, period),
+                "策略年化": _percent(record.get("strategy_cagr")),
+                "策略回撤": _percent(record.get("strategy_max_drawdown")),
+                "沪深300年化": _percent(record.get("benchmark_cagr")),
+                "等权年化": _percent(record.get("equal_weight_cagr")),
+                "成本占比": _percent(record.get("estimated_cost_to_average_equity")),
+                "赢家占比": _percent(record.get("winner_share")),
+                "成交": str(int(record["trades"])) if pd.notna(record.get("trades")) else MISSING,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
 def _render_chan() -> None:
     runs = list_chan()
     if not runs:
         st.info("还没有缠论研究结果。本机生成报告后，运行 python -m strategy.publish_site。")
         return
-    selected = st.selectbox("缠论编号", options=[item.name for item in runs])
-    run = next(item for item in runs if item.name == selected)
+    st.subheader("大盘股缠论策略回测")
+    st.caption(
+        "这一页看的是：用缠论买卖点做成的大盘股组合，历史回测有没有通过预先设定的门槛。"
+        "单只股票当天的分型、笔、中枢和买卖点，在下一页「分型与价格结构」。"
+        "两页共用同一套缠论结构，回答的问题不同，所以分开看。"
+    )
+    if len(runs) > 1:
+        selected = st.selectbox("研究报告", options=[item.name for item in runs])
+        run = next(item for item in runs if item.name == selected)
+    else:
+        run = runs[0]
     decision = str(run.summary.get("decision") or "")
-    st.metric("决策", _DECISIONS.get(decision, decision or MISSING))
-    gaps = run.summary.get("known_gaps") or []
-    if gaps:
-        st.caption("口径：" + "；".join(str(item) for item in gaps))
-    if not run.periods.empty:
-        st.dataframe(run.periods, width="stretch", hide_index=True)
+    st.metric("研究结论", _DECISIONS.get(decision, decision or MISSING))
+    reasons = run.summary.get("reasons") or []
+    if reasons:
+        st.markdown("\n".join(f"- {reason}" for reason in reasons))
+
+    config = run.summary.get("config") or {}
+    holdout = config.get("holdout") or {}
+    capital = config.get("capital")
+    positions = config.get("max_positions")
+    drawdown_gate = config.get("max_holdout_drawdown")
+    cost_gate = config.get("max_cost_to_average_equity")
+    st.markdown("#### 这次回测在测什么")
+    st.write(
+        f"样本分成三段：开发样本用来看规则能不能跑，验证样本用来看规则换到下一段行情还成不成立，"
+        f"锁定样本外 {_date_text(holdout.get('start'))} 到 {_date_text(holdout.get('end'))} 只用来做最终门槛。"
+        f"初始资金 {capital:.0f} 元，最多同时持有 {positions} 只。"
+        f"预先设定的门槛是：锁定样本外最大回撤不超过 {_percent(abs(float(drawdown_gate))) if drawdown_gate is not None else MISSING}，"
+        f"成本占平均资产不超过 {_percent(cost_gate)}。"
+        if capital is not None and positions is not None
+        else "样本分成开发、验证和锁定样本外三段，锁定样本外只用来做最终门槛。"
+    )
+
+    table = _chan_period_table(run)
+    if not table.empty:
+        st.markdown("#### 三段样本的结果")
+        st.dataframe(table, width="stretch", hide_index=True)
+        windows = []
+        for key, label in _CHAN_PERIODS.items():
+            window = config.get(key) or {}
+            start = _date_text(window.get("start"))
+            end = _date_text(window.get("end"))
+            if start != MISSING and end != MISSING:
+                windows.append(f"{label} {start} ~ {end}")
+        prefix = "，".join(windows) + "。" if windows else ""
+        st.caption(prefix + "年化、回撤和成本都按已发布回测结果展示。价格收益不含复权、分红和公司行动。")
+
+    holdout_row = None
+    if not run.periods.empty and "period" in run.periods.columns:
+        matched = run.periods.loc[run.periods["period"].astype(str).eq("holdout")]
+        if not matched.empty:
+            holdout_row = matched.iloc[0]
+    if holdout_row is not None:
+        cagr, drawdown, cost, bench = st.columns(4)
+        cagr.metric("锁定样本外年化", _percent(holdout_row.get("strategy_cagr")))
+        drawdown.metric("锁定样本外最大回撤", _percent(holdout_row.get("strategy_max_drawdown")))
+        cost.metric("锁定样本外成本占比", _percent(holdout_row.get("estimated_cost_to_average_equity")))
+        bench.metric("同期沪深300年化", _percent(holdout_row.get("benchmark_cagr")))
+
     if not run.equity.empty and "equity" in run.equity.columns:
         curve = run.equity.copy()
         curve["trade_date"] = pd.to_datetime(curve["trade_date"])
+        st.markdown("#### 锁定样本外净值")
         st.line_chart(curve.set_index("trade_date")["equity"])
-    if run.report:
-        st.markdown(run.report)
-
-
-def _render_books() -> None:
-    books = list_books()
-    if not books:
-        st.info(
-            "还没有交易清单。本机运行 python -m ptrade.export_book --asof YYYYMMDD --out fundamental_book.json，"
-            "再运行 python -m strategy.publish_site --book fundamental_book.json。"
+        st.caption(
+            f"曲线是锁定样本外策略净值，起点资金 {float(curve['equity'].iloc[0]):.0f} 元，"
+            f"终点 {float(curve['equity'].iloc[-1]):.0f} 元。"
         )
-        return
-    selected = st.selectbox("清单日期", options=[item.name for item in books], format_func=lambda key: next(item.label for item in books if item.name == key))
-    book = next(item for item in books if item.name == selected)
-    ranked = pd.DataFrame(book.payload.get("ranked") or [])
-    st.caption(f"目标新开仓 {book.payload.get('top_n', 8)} 只。页面只提供下载，下单仍在 PTrade 客户端完成。")
-    if not ranked.empty:
-        st.dataframe(ranked.rename(columns={"ts_code": "代码", "rank": "名次", "composite": "综合分"}), width="stretch", hide_index=True)
-    st.download_button(
-        "下载排名清单",
-        data=json.dumps(book.payload, ensure_ascii=False, indent=2).encode("utf-8"),
-        file_name=f"fundamental-book-{book.name}.json",
-        mime="application/json",
-    )
+
+    gaps = run.summary.get("known_gaps") or []
+    if gaps:
+        st.markdown("#### 读结果时要知道的口径")
+        st.markdown("\n".join(f"- {item}" for item in gaps))
 
 
 def _render_etf_rotation() -> None:
@@ -812,49 +834,16 @@ def _render_etf_rotation() -> None:
     st.dataframe(table, width="stretch", hide_index=True)
 
 
-def _choice_label(code: str, options: list[str], names: list[str]) -> str:
-    name = names[options.index(code)] if code in options else ""
-    return f"{code}  {name}".strip()
-
-
 st.set_page_config(page_title="研究记录", layout="wide")
 st.title("研究记录")
 st.caption("这是按公告日整理的研究记录，不是买卖建议。")
 
-snapshots = visible_snapshots()
-snapshot = None
-if snapshots:
-    selected_labels = {item.asof: item.label for item in snapshots}
-    selected = st.sidebar.selectbox(
-        "截面日",
-        options=[item.asof for item in snapshots],
-        format_func=lambda key: selected_labels[key],
-        index=len(snapshots) - 1,
-    )
-    snapshot = next(item for item in snapshots if item.asof == selected)
-    if snapshot.sample:
-        st.warning("当前是示例数据，用来看页面长什么样。发布真实截面后，这个日期会从列表里消失。")
-
-holding_tab, reject_tab, backtest_tab, etf_rot_tab, research_tab, valuation_tab, chan_tab, structure_tab, pulsen_tab, macro_tab, book_tab, about_tab = st.tabs(
-    ["候选持仓", "为什么没入选", "回测", "ETF 轮动", "研究结论", "估值", "缠论", "分型与价格结构", "PulseN", "Fama-French 五因子模型", "交易清单", "这些数字怎么来的"]
+etf_rot_tab, dcf_tab, chan_tab, structure_tab, pulsen_tab, macro_tab = st.tabs(
+    ["ETF 轮动", "DCF估值", "缠论", "分型与价格结构", "PulseN", "Fama-French 五因子模型"]
 )
-with holding_tab:
-    if snapshot is None:
-        st.info("还没有可展示的截面。在本机运行 python -m strategy.publish --asof YYYYMMDD --top 8。")
-    else:
-        _render_holdings(snapshot)
-with reject_tab:
-    if snapshot is None:
-        st.info("还没有可展示的截面。在本机运行 python -m strategy.publish --asof YYYYMMDD --top 8。")
-    else:
-        _render_rejections(snapshot)
-with backtest_tab:
-    _render_backtest()
 with etf_rot_tab:
     _render_etf_rotation()
-with research_tab:
-    _render_research()
-with valuation_tab:
+with dcf_tab:
     _render_valuations()
 with chan_tab:
     _render_chan()
@@ -864,10 +853,3 @@ with pulsen_tab:
     render_pulsen_board()
 with macro_tab:
     render_macro_board()
-with book_tab:
-    _render_books()
-with about_tab:
-    if snapshot is None:
-        st.info("发布一个截面后，这里会显示打分口径。")
-    else:
-        _render_about(snapshot)
