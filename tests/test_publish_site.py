@@ -30,7 +30,6 @@ def test_publish_site_copies_results_and_refuses_env(tmp_path):
     source = tmp_path / "research"
     _research(source / "baseline")
     _valuation(source / "valuation_002594_SZ")
-    _chan(source / "chan_v1")
     book = tmp_path / "fundamental_book.json"
     book.write_text(
         json.dumps({"asof": "20261029", "top_n": 8, "ranked": [{"ts_code": "000001.SZ", "rank": 1}], "token": "hidden"}),
@@ -46,7 +45,6 @@ def test_publish_site_copies_results_and_refuses_env(tmp_path):
     assert (web / "backtests" / "baseline_holdout" / "equity.parquet").exists()
     assert (web / "valuations" / "002594.SZ_20261110" / "scenarios.parquet").exists()
     assert (web / "valuations" / "002594.SZ_20261110" / "history.parquet").exists()
-    assert (web / "chan" / "chan_v1" / "walkforward" / "holdout" / "strategy_equity.parquet").exists()
     published_book = json.loads((web / "books" / "20261029.json").read_text(encoding="utf-8"))
     assert "token" not in published_book
     assert published_book["ranked"][0]["ts_code"] == "000001.SZ"
@@ -72,7 +70,6 @@ def test_loaders_read_published_sections(tmp_path):
     source = tmp_path / "research"
     _research(source / "baseline")
     _valuation(source / "valuation_002594_SZ")
-    _chan(source / "chan_v1")
     book = tmp_path / "book.json"
     book.write_text(json.dumps({"asof": "20261029", "top_n": 5, "ranked": []}), encoding="utf-8")
     web = tmp_path / "web"
@@ -98,8 +95,6 @@ def test_loaders_read_published_sections(tmp_path):
     assert valuations[0].assumptions["name"] == "比亚迪"
     assert list(valuations[0].history["close"]) == [90.0]
     _assert_chart_frames(valuations[0])
-    chan = module.list_chan(web / "chan")
-    assert list(chan[0].equity["equity"]) == [100.0]
     books = module.list_books(web / "books")
     assert books[0].label == "2026-10-29"
 
@@ -774,24 +769,6 @@ def test_valuation_ranking_filters_by_industry_and_renumbers():
     missing = _Run("无基本面", "000008.SZ", 10.0, 10.0, fundamentals=None)
     assert module.valuation_industry(missing) == "未分类"
     assert module.valuation_ranking([missing]).empty
-
-
-def _chan(path: Path) -> None:
-    path.mkdir(parents=True)
-    (path / "report.md").write_text("# 缠论\n", encoding="utf-8")
-    (path / "summary.json").write_text(
-        json.dumps(
-            {
-                "decision": "evidence_insufficient",
-                "reasons": ["样本短"],
-                "known_gaps": ["买卖点使用笔级简化口径。"],
-                "config": {"holdout": {"start": "20240101", "end": "20241231"}, "capital": 40000},
-            }
-        ),
-        encoding="utf-8",
-    )
-    pd.DataFrame({"event": ["buy"]}).to_parquet(path / "events.parquet", index=False)
-    _period(path, "holdout")
 
 
 def _period(path: Path, name: str) -> None:

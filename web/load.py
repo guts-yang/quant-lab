@@ -145,15 +145,6 @@ class ValuationView:
 
 
 @dataclass(frozen=True)
-class ChanView:
-    name: str
-    summary: dict
-    report: str
-    periods: pd.DataFrame
-    equity: pd.DataFrame
-
-
-@dataclass(frozen=True)
 class BookView:
     name: str
     payload: dict
@@ -174,10 +165,6 @@ def valuation_root() -> Path:
     return Path(__file__).resolve().parent / "valuations"
 
 
-def chan_root() -> Path:
-    return Path(__file__).resolve().parent / "chan"
-
-
 def book_root() -> Path:
     return Path(__file__).resolve().parent / "books"
 
@@ -188,10 +175,6 @@ def list_research(root: str | Path | None = None) -> list[ResearchView]:
 
 def list_valuations(root: str | Path | None = None) -> list[ValuationView]:
     return [_read_valuation(path) for path in _directories(root, valuation_root)]
-
-
-def list_chan(root: str | Path | None = None) -> list[ChanView]:
-    return [_read_chan(path) for path in _directories(root, chan_root)]
 
 
 def list_books(root: str | Path | None = None) -> list[BookView]:
@@ -238,26 +221,6 @@ def _read_valuation(path: Path) -> ValuationView:
         history=_table(path / "history.parquet"),
         sensitivity_ops=_table(path / "sensitivity_ops.parquet"),
     )
-
-
-def _read_chan(path: Path) -> ChanView:
-    periods = _table(path / "walkforward" / "summary.parquet")
-    equity = pd.DataFrame()
-    preferred = ["holdout", "validation", "development"]
-    names = preferred + [name for name in _period_dirs(path) if name not in preferred]
-    for name in names:
-        candidate = path / "walkforward" / name / "strategy_equity.parquet"
-        if candidate.exists():
-            equity = _table(candidate)
-            break
-    return ChanView(path.name, _json(path / "summary.json"), _text(path / "report.md"), periods, equity)
-
-
-def _period_dirs(path: Path) -> list[str]:
-    walk = path / "walkforward"
-    if not walk.exists():
-        return []
-    return sorted(item.name for item in walk.iterdir() if item.is_dir())
 
 
 def _json(path: Path) -> dict:

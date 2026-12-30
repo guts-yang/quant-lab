@@ -41,9 +41,8 @@ from charts import (
     sensitivity_frame,
     skipped_value_note,
 )
-from labels import MISSING
 from macro_board import render_macro_board
-from load import list_chan, list_valuations
+from load import list_valuations
 
 _DCF_CASE = {
     "name": "中国移动",
@@ -67,37 +66,10 @@ _DCF_CASE = {
     "fallback_growth": "6.5%",
 }
 
-_CHAN_PERIODS = {
-    "development": "开发样本",
-    "validation": "验证样本",
-    "holdout": "锁定样本外",
-}
-
-
 def _supported(widget, **wanted):
     """只传入当前 Streamlit 版本真正接受的控件参数。"""
     accepted = inspect.signature(widget).parameters
     return {key: value for key, value in wanted.items() if key in accepted}
-
-
-def _percent(value: object) -> str:
-    if value is None or (isinstance(value, float) and pd.isna(value)):
-        return MISSING
-    return f"{float(value) * 100:.1f}%"
-
-
-def _date_text(value: object) -> str:
-    text = str(value or "")
-    if len(text) == 8 and text.isdigit():
-        return f"{text[:4]}-{text[4:6]}-{text[6:]}"
-    return text or MISSING
-
-
-_DECISIONS = {
-    "continue_validation": "可以继续验证",
-    "reject_current_definition": "当前定义未通过",
-    "evidence_insufficient": "证据不足",
-}
 
 
 def _render_price_history(run) -> None:
@@ -555,108 +527,6 @@ def _render_valuation_charts(run) -> None:
         st.caption("基准情景附近的每股价值。中间一格是当前折现率和起始增速。")
 
 
-def _chan_period_table(run) -> pd.DataFrame:
-    if run.periods.empty:
-        return pd.DataFrame()
-    rows = []
-    for record in run.periods.to_dict(orient="records"):
-        period = str(record.get("period") or "")
-        rows.append(
-            {
-                "样本": _CHAN_PERIODS.get(period, period),
-                "策略年化": _percent(record.get("strategy_cagr")),
-                "策略回撤": _percent(record.get("strategy_max_drawdown")),
-                "沪深300年化": _percent(record.get("benchmark_cagr")),
-                "等权年化": _percent(record.get("equal_weight_cagr")),
-                "成本占比": _percent(record.get("estimated_cost_to_average_equity")),
-                "赢家占比": _percent(record.get("winner_share")),
-                "成交": str(int(record["trades"])) if pd.notna(record.get("trades")) else MISSING,
-            }
-        )
-    return pd.DataFrame(rows)
-
-
-def _render_chan() -> None:
-    runs = list_chan()
-    if not runs:
-        st.info("还没有缠论研究结果。本机生成报告后，运行 python -m strategy.publish_site。")
-        return
-    st.subheader("大盘股缠论策略回测")
-    st.caption(
-        "这一页看的是：用缠论买卖点做成的大盘股组合，历史回测有没有通过预先设定的门槛。"
-        "单只股票当天的分型、笔、中枢和买卖点，在下一页「分型与价格结构」。"
-        "两页共用同一套缠论结构，回答的问题不同，所以分开看。"
-    )
-    if len(runs) > 1:
-        selected = st.selectbox("研究报告", options=[item.name for item in runs])
-        run = next(item for item in runs if item.name == selected)
-    else:
-        run = runs[0]
-    decision = str(run.summary.get("decision") or "")
-    st.metric("研究结论", _DECISIONS.get(decision, decision or MISSING))
-    reasons = run.summary.get("reasons") or []
-    if reasons:
-        st.markdown("\n".join(f"- {reason}" for reason in reasons))
-
-    config = run.summary.get("config") or {}
-    holdout = config.get("holdout") or {}
-    capital = config.get("capital")
-    positions = config.get("max_positions")
-    drawdown_gate = config.get("max_holdout_drawdown")
-    cost_gate = config.get("max_cost_to_average_equity")
-    st.markdown("#### 这次回测在测什么")
-    st.write(
-        f"样本分成三段：开发样本用来看规则能不能跑，验证样本用来看规则换到下一段行情还成不成立，"
-        f"锁定样本外 {_date_text(holdout.get('start'))} 到 {_date_text(holdout.get('end'))} 只用来做最终门槛。"
-        f"初始资金 {capital:.0f} 元，最多同时持有 {positions} 只。"
-        f"预先设定的门槛是：锁定样本外最大回撤不超过 {_percent(abs(float(drawdown_gate))) if drawdown_gate is not None else MISSING}，"
-        f"成本占平均资产不超过 {_percent(cost_gate)}。"
-        if capital is not None and positions is not None
-        else "样本分成开发、验证和锁定样本外三段，锁定样本外只用来做最终门槛。"
-    )
-
-    table = _chan_period_table(run)
-    if not table.empty:
-        st.markdown("#### 三段样本的结果")
-        st.dataframe(table, width="stretch", hide_index=True)
-        windows = []
-        for key, label in _CHAN_PERIODS.items():
-            window = config.get(key) or {}
-            start = _date_text(window.get("start"))
-            end = _date_text(window.get("end"))
-            if start != MISSING and end != MISSING:
-                windows.append(f"{label} {start} ~ {end}")
-        prefix = "，".join(windows) + "。" if windows else ""
-        st.caption(prefix + "年化、回撤和成本都按已发布回测结果展示。价格收益不含复权、分红和公司行动。")
-
-    holdout_row = None
-    if not run.periods.empty and "period" in run.periods.columns:
-        matched = run.periods.loc[run.periods["period"].astype(str).eq("holdout")]
-        if not matched.empty:
-            holdout_row = matched.iloc[0]
-    if holdout_row is not None:
-        cagr, drawdown, cost, bench = st.columns(4)
-        cagr.metric("锁定样本外年化", _percent(holdout_row.get("strategy_cagr")))
-        drawdown.metric("锁定样本外最大回撤", _percent(holdout_row.get("strategy_max_drawdown")))
-        cost.metric("锁定样本外成本占比", _percent(holdout_row.get("estimated_cost_to_average_equity")))
-        bench.metric("同期沪深300年化", _percent(holdout_row.get("benchmark_cagr")))
-
-    if not run.equity.empty and "equity" in run.equity.columns:
-        curve = run.equity.copy()
-        curve["trade_date"] = pd.to_datetime(curve["trade_date"])
-        st.markdown("#### 锁定样本外净值")
-        st.line_chart(curve.set_index("trade_date")["equity"])
-        st.caption(
-            f"曲线是锁定样本外策略净值，起点资金 {float(curve['equity'].iloc[0]):.0f} 元，"
-            f"终点 {float(curve['equity'].iloc[-1]):.0f} 元。"
-        )
-
-    gaps = run.summary.get("known_gaps") or []
-    if gaps:
-        st.markdown("#### 读结果时要知道的口径")
-        st.markdown("\n".join(f"- {item}" for item in gaps))
-
-
 def _render_etf_rotation() -> None:
     root = Path(_HERE) / "backtests" / "etf_rotation"
     summary_path = root / "summary.json"
@@ -838,15 +708,13 @@ st.set_page_config(page_title="研究记录", layout="wide")
 st.title("研究记录")
 st.caption("这是按公告日整理的研究记录，不是买卖建议。")
 
-etf_rot_tab, dcf_tab, chan_tab, structure_tab, pulsen_tab, macro_tab = st.tabs(
-    ["ETF 轮动", "DCF估值", "缠论", "分型与价格结构", "PulseN", "Fama-French 五因子模型"]
+etf_rot_tab, dcf_tab, structure_tab, pulsen_tab, macro_tab = st.tabs(
+    ["ETF 轮动", "DCF估值", "缠论分型与价格结构", "PulseN", "Fama-French 五因子模型"]
 )
 with etf_rot_tab:
     _render_etf_rotation()
 with dcf_tab:
     _render_valuations()
-with chan_tab:
-    _render_chan()
 with structure_tab:
     render_price_structure_board()
 with pulsen_tab:

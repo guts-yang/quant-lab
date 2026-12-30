@@ -28,9 +28,6 @@ VALUATION_FILES = (
     "forecast.parquet",
     "history.parquet",
 )
-CHAN_FILES = ("report.md", "summary.json", "walkforward/summary.parquet")
-
-
 def default_web_root() -> Path:
     return Path(__file__).resolve().parents[1] / "web"
 
@@ -40,7 +37,7 @@ def publish_site(
     web_root: str | Path | None = None,
     books: Sequence[str | Path] = (),
 ) -> list[Path]:
-    """复制研究、估值、缠论和排名清单。源目录里出现 .env 时拒绝发布。"""
+    """复制研究、估值和排名清单。源目录里出现 .env 时拒绝发布。"""
     root = Path(source)
     site = Path(web_root) if web_root is not None else default_web_root()
     _refuse_secrets([root, *[Path(path) for path in books]])
@@ -50,9 +47,6 @@ def publish_site(
             kind = _kind(child)
             if kind == "valuation":
                 copied.append(_copy_valuation(child, site / "valuations"))
-            elif kind == "chan":
-                copied.append(_copy_named(child, site / "chan" / child.name, CHAN_FILES))
-                copied.extend(_copy_walkforward_backtests(child, site / "backtests"))
             elif kind == "research":
                 copied.append(_copy_named(child, site / "published_research" / child.name, RESEARCH_FILES))
                 copied.extend(_copy_walkforward_backtests(child, site / "backtests"))
@@ -64,10 +58,6 @@ def publish_site(
 def _kind(path: Path) -> str:
     if (path / "assumptions.json").exists() and (path / "scenarios.parquet").exists():
         return "valuation"
-    summary = _read_json(path / "summary.json")
-    gaps = " ".join(str(item) for item in summary.get("known_gaps") or [])
-    if (path / "events.parquet").exists() or "笔" in gaps:
-        return "chan"
     if (path / "report.md").exists() and (path / "diagnostics" / "rank_ic_summary.parquet").exists():
         return "research"
     return ""
