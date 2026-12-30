@@ -124,3 +124,30 @@ assert loaded == (root / "research" / "factor_cases.py").resolve(), loaded
 assert hasattr(factor_cases, "model_brief")
 """
     subprocess.run([sys.executable, "-c", script, str(root)], check=True)
+
+
+def test_macro_board_loads_when_web_research_shadows_package():
+    root = Path(__file__).resolve().parents[1]
+    shadow = root / "web" / "research"
+    created = False
+    if not shadow.exists():
+        shadow.mkdir()
+        (shadow / "readme.txt").write_text("artifact", encoding="utf-8")
+        created = True
+    script = """
+import sys
+from pathlib import Path
+root = Path(sys.argv[1]).resolve()
+web = root / "web"
+sys.path = [str(web)] + [p for p in sys.path if p not in {"", str(root), str(web)}]
+import macro_board
+assert macro_board._IMPORT_ERROR is None, macro_board._IMPORT_ERROR
+assert macro_board.model_brief
+assert Path(macro_board._factor_cases.__file__).resolve() == (root / "research" / "factor_cases.py").resolve()
+"""
+    try:
+        subprocess.run([sys.executable, "-c", script, str(root)], check=True)
+    finally:
+        if created:
+            (shadow / "readme.txt").unlink(missing_ok=True)
+            shadow.rmdir()

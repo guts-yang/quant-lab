@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -9,62 +10,97 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-_ROOT_PATH = Path(__file__).resolve().parent.parent
+
+def _repo_root() -> Path:
+    """找到含 research/factor_cases.py 的仓库根目录。Cloud 上 web/ 会进 sys.path。"""
+    here = Path(__file__).resolve().parent
+    for candidate in (here.parent, here, *here.parents):
+        if (candidate / "research" / "factor_cases.py").is_file():
+            return candidate
+    return here.parent
+
+
+_ROOT_PATH = _repo_root()
 _ROOT = str(_ROOT_PATH)
+if _ROOT in sys.path:
+    sys.path.remove(_ROOT)
+sys.path.insert(0, _ROOT)
+
+_IMPORT_ERROR: Exception | None = None
 
 
-def _bind_repo_research() -> None:
-    """Streamlit 会把 web/ 放进 sys.path。研究报告目录不能占用 research 这个包名。"""
-    if _ROOT in sys.path:
-        sys.path.remove(_ROOT)
-    sys.path.insert(0, _ROOT)
-    loaded = sys.modules.get("research")
-    if loaded is None:
-        return
-    real = (_ROOT_PATH / "research").resolve()
-    locations: list[Path] = []
-    module_file = getattr(loaded, "__file__", None)
-    if module_file:
-        locations.append(Path(module_file).resolve().parent)
-    for item in list(getattr(loaded, "__path__", []) or []):
-        locations.append(Path(item).resolve())
-    if real in locations:
-        return
-    for name in [key for key in list(sys.modules) if key == "research" or key.startswith("research.")]:
-        del sys.modules[name]
+def _load_repo_file(module_name: str, relative: str):
+    path = _ROOT_PATH / relative
+    if not path.is_file():
+        raise ImportError(f"找不到 {path}")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"无法加载 {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
-_bind_repo_research()
+try:
+    _factor_cases = _load_repo_file("ql_factor_cases", "research/factor_cases.py")
+    _macro = _load_repo_file("ql_macro", "research/macro.py")
+except Exception as exc:  # noqa: BLE001 — Cloud 会把未捕获异常涂成 ImportError
+    _IMPORT_ERROR = exc
+    _factor_cases = None
+    _macro = None
 
 from hithink_market import HithinkApiError, fetch_daily_bars, has_api_key
 from load import list_valuations
-from research.factor_cases import (
-    FORMULA,
-    MEANINGS,
-    company_markdown,
-    comparison_rows,
-    load_snapshot,
-    model_brief,
-    pct,
-    rate_pct,
-    risk_free_markdown,
-)
-from research.macro import (
-    PSEUDO_ALPHA_SOURCES,
-    RESIDUAL_GATES,
-    STATUS_EXCLUDED,
-    STATUS_MISSING,
-    capex_alert,
-    cell,
-    claim_status,
-    interval_return,
-    market_beta,
-    market_contribution,
-    residual_return,
-    scenario_gap,
-    turnover_deviation,
-    turnover_share,
-)
+
+if _factor_cases is not None and _macro is not None:
+    FORMULA = _factor_cases.FORMULA
+    MEANINGS = _factor_cases.MEANINGS
+    company_markdown = _factor_cases.company_markdown
+    comparison_rows = _factor_cases.comparison_rows
+    load_snapshot = _factor_cases.load_snapshot
+    model_brief = _factor_cases.model_brief
+    pct = _factor_cases.pct
+    rate_pct = _factor_cases.rate_pct
+    risk_free_markdown = _factor_cases.risk_free_markdown
+    PSEUDO_ALPHA_SOURCES = _macro.PSEUDO_ALPHA_SOURCES
+    RESIDUAL_GATES = _macro.RESIDUAL_GATES
+    STATUS_EXCLUDED = _macro.STATUS_EXCLUDED
+    STATUS_MISSING = _macro.STATUS_MISSING
+    capex_alert = _macro.capex_alert
+    cell = _macro.cell
+    claim_status = _macro.claim_status
+    interval_return = _macro.interval_return
+    market_beta = _macro.market_beta
+    market_contribution = _macro.market_contribution
+    residual_return = _macro.residual_return
+    scenario_gap = _macro.scenario_gap
+    turnover_deviation = _macro.turnover_deviation
+    turnover_share = _macro.turnover_share
+else:
+    FORMULA = ""
+    MEANINGS = ()
+    company_markdown = None
+    comparison_rows = None
+    load_snapshot = None
+    model_brief = None
+    pct = None
+    rate_pct = None
+    risk_free_markdown = None
+    PSEUDO_ALPHA_SOURCES = ()
+    RESIDUAL_GATES = ()
+    STATUS_EXCLUDED = "不入决策"
+    STATUS_MISSING = "缺数据"
+    capex_alert = None
+    cell = None
+    claim_status = None
+    interval_return = None
+    market_beta = None
+    market_contribution = None
+    residual_return = None
+    scenario_gap = None
+    turnover_deviation = None
+    turnover_share = None
 
 PRESETS = (
     ("600519.SH", "贵州茅台"),
@@ -76,6 +112,13 @@ PRESETS = (
 
 
 def render_macro_board() -> None:
+    if _IMPORT_ERROR is not None:
+        st.error("五因子页面没有装上计算模块。")
+        st.write(f"{type(_IMPORT_ERROR).__name__}: {_IMPORT_ERROR}")
+        st.write(f"仓库根目录：{_ROOT}")
+        st.write(f"案例模块存在：{(_ROOT_PATH / 'research' / 'factor_cases.py').is_file()}")
+        st.write(f"计算模块存在：{(_ROOT_PATH / 'research' / 'macro.py').is_file()}")
+        return
     st.subheader("Fama-French 五因子模型")
     st.caption(
         "这一页只展示已计算和已标注来源的格子。质量、价值、成长打分仍在原来的标签里。"
