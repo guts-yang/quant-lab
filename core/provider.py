@@ -107,7 +107,9 @@ FACTOR_INDICATOR_COLUMNS = [
 BAR_COLUMNS = ["ts_code", "trade_date", "amount"]
 PRICE_COLUMNS = ["ts_code", "trade_date", "open", "pre_close"]
 OHLC_COLUMNS = ["ts_code", "trade_date", "open", "high", "low", "close"]
+CLOSE_COLUMNS = ["ts_code", "trade_date", "close"]
 FUND_ADJ_COLUMNS = ["ts_code", "trade_date", "adj_factor"]
+ADJ_COLUMNS = ["ts_code", "trade_date", "adj_factor"]
 INDEX_DAILY_COLUMNS = ["ts_code", "trade_date", "close"]
 # total_mv 已换成元。Tushare daily_basic 原始单位是万元。
 DAILY_BASIC_COLUMNS = ["ts_code", "trade_date", "close", "total_mv"]
@@ -356,6 +358,31 @@ def normalize_dividends(raw: pd.DataFrame | None) -> pd.DataFrame:
     )
     out = out.dropna(subset=["ex_date"])
     return out.reset_index(drop=True)
+
+
+def normalize_close(raw: pd.DataFrame | None) -> pd.DataFrame:
+    """全市场收盘价。复权在因子收益里另乘复权因子，这里保持未复权。"""
+    if raw is None or raw.empty:
+        return _blank_frame(CLOSE_COLUMNS)
+    return pd.DataFrame(
+        {
+            "ts_code": raw["ts_code"].astype(str),
+            "trade_date": _to_datetime(raw["trade_date"]),
+            "close": _number_column(raw, "close"),
+        }
+    ).reset_index(drop=True)
+
+
+def normalize_adj_factor(raw: pd.DataFrame | None) -> pd.DataFrame:
+    if raw is None or raw.empty:
+        return _blank_frame(ADJ_COLUMNS)
+    return pd.DataFrame(
+        {
+            "ts_code": raw["ts_code"].astype(str),
+            "trade_date": _to_datetime(raw["trade_date"]),
+            "adj_factor": _number_column(raw, "adj_factor"),
+        }
+    ).reset_index(drop=True)
 
 
 def normalize_ohlc(raw: pd.DataFrame | None) -> pd.DataFrame:

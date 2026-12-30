@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -92,6 +93,7 @@ def render_macro_board() -> None:
     with st.expander("五因子怎么分析一家公司或一个行业", expanded=False):
         _render_guide(_guide_text())
     _render_factor_cases()
+    _render_hs300_alpha()
     kind = st.radio("对象", ["股票", "行业", "ETF"], horizontal=True, key="macro_kind")
     labels = {code: f"{code}  {name}" for code, name in PRESETS}
     code = st.selectbox("股票", options=[item[0] for item in PRESETS], format_func=lambda key: labels[key], key="macro_code")
@@ -337,7 +339,7 @@ def _section_tool(kind: str) -> None:
 def _section_gaps(kind: str, load_note: str, has_valuation: bool) -> None:
     st.markdown("### 尚缺的一手数据")
     gaps = [
-        "Fama-French 五条因子的 A 股收益序列。",
+        "单只股票的八节拆解还没有把五因子收益扣进残差。沪深300 筛选表另用全市场因子收益回归。",
         "对象和全市场的日成交额，至少连续 36 个月。",
         "沪深300非金融行业权重、主动偏股公募持仓、两融余额。",
         "宣称对应的公告原文、日期，以及收入、份额、资本开支的报表数字。",
@@ -403,6 +405,68 @@ def _render_guide(text: str) -> None:
                 st.latex(formula)
         elif part.strip():
             st.markdown(part)
+
+
+def _render_hs300_alpha() -> None:
+    st.markdown("### 沪深300 五因子 alpha")
+    path = Path(_ROOT) / "web" / "ff_hs300.json"
+    if not path.exists():
+        st.info("还没有沪深300 的五因子回归表。先在本机运行 python scripts/build_ff_hs300.py。")
+        return
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    st.caption(
+        f"窗口 {payload.get('start')} 到 {payload.get('end')}。"
+        f"因子收益用全 A 股构造，回归对象是窗口内出现过的沪深300 成分。"
+        f"最近一期成分 {payload.get('latest_member_count')} 只。"
+        "alpha 是周度回归截距，不是残差，也不是买卖结论。"
+    )
+    rf = payload.get("risk_free") or {}
+    if rf:
+        st.caption(
+            f"无风险收益来源：{rf.get('source')}。区间收益 {pct(rf.get('interval_return'))}。"
+            f"{rf.get('note') or ''}"
+        )
+    if not payload.get("members_complete"):
+        st.warning("最近一期沪深300 成分不是 300 只，表里只保留已经取到的成分。")
+    rows = payload.get("rows") or []
+    if not rows:
+        st.info("筛选表是空的。")
+        return
+    choice = st.radio(
+        "按 alpha 筛选",
+        ["全部", "只看 alpha 为正", "alpha 最高的 30 只"],
+        horizontal=True,
+        key="ff_hs300_filter",
+    )
+    ranked = [row for row in rows if row.get("alpha") is not None]
+    blank = [row for row in rows if row.get("alpha") is None]
+    if choice == "只看 alpha 为正":
+        shown = [row for row in ranked if row["alpha"] > 0]
+    elif choice == "alpha 最高的 30 只":
+        shown = ranked[:30]
+    else:
+        shown = [*ranked, *blank]
+    table = []
+    for row in shown:
+        table.append(
+            {
+                "代码": row.get("ts_code"),
+                "名称": row.get("name") or "留空",
+                "权重": "留空" if row.get("weight") is None else f"{row['weight']:.3f}",
+                "区间收益": pct(row.get("stock_return")),
+                "超额收益": pct(row.get("excess_return")),
+                "alpha": pct(row.get("alpha")),
+                "市场载荷": "留空" if row.get("beta_mkt") is None else f"{row['beta_mkt']:.2f}",
+                "SMB 载荷": "留空" if row.get("beta_smb") is None else f"{row['beta_smb']:.2f}",
+                "HML 载荷": "留空" if row.get("beta_hml") is None else f"{row['beta_hml']:.2f}",
+                "RMW 载荷": "留空" if row.get("beta_rmw") is None else f"{row['beta_rmw']:.2f}",
+                "CMA 载荷": "留空" if row.get("beta_cma") is None else f"{row['beta_cma']:.2f}",
+                "周数": row.get("n_weeks") if row.get("n_weeks") else "留空",
+            }
+        )
+    st.dataframe(pd.DataFrame(table), width="stretch", hide_index=True)
+    st.caption(payload.get("alpha_note") or "alpha 高不等于可以买。")
+    st.caption(f"当前筛选留下 {len(shown)} 行。超额收益是区间收益减去同一段无风险收益。")
 
 
 def _guide_text() -> str:

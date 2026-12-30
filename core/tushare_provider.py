@@ -13,9 +13,11 @@ from pathlib import Path
 import pandas as pd
 
 from core.provider import (
+    ADJ_COLUMNS,
     BALANCE_COLUMNS,
     BAR_COLUMNS,
     CASHFLOW_COLUMNS,
+    CLOSE_COLUMNS,
     DAILY_BASIC_COLUMNS,
     DIVIDEND_COLUMNS,
     FACTOR_INDICATOR_COLUMNS,
@@ -31,8 +33,10 @@ from core.provider import (
     annual_indicators,
     filter_periods,
     normalize_balance_sheet,
+    normalize_adj_factor,
     normalize_bars,
     normalize_cash_flow,
+    normalize_close,
     normalize_daily_basic,
     normalize_dividends,
     normalize_factor_indicator,
@@ -172,17 +176,44 @@ class TushareProvider:
     def get_index_members(self, index_code: str, asof: pd.Timestamp) -> pd.DataFrame:
         asof = pd.Timestamp(asof).normalize()
         start = asof - pd.Timedelta(days=120)
-        path = self.cache_dir / "index_weight" / f"{index_code}_{start:%Y%m%d}_{asof:%Y%m%d}.parquet"
+        weights = self.get_index_weights(index_code, start, asof)
+        return select_index_snapshot(weights, asof)
+
+    def get_index_weights(self, index_code: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
+        """按月取指数权重。单次停在 300 行时，拆成更短的窗口，避免沪深300被截断。"""
+        start = pd.Timestamp(start).normalize()
+        end = pd.Timestamp(end).normalize()
+        frames: list[pd.DataFrame] = []
+        cursor = start
+        while cursor <= end:
+            month_end = min(end, cursor + pd.offsets.MonthEnd(0))
+            frames.append(self._index_weight_window(index_code, cursor, month_end))
+            cursor = month_end + pd.Timedelta(days=1)
+        if not frames:
+            return pd.DataFrame()
+        return pd.concat(frames, ignore_index=True)
+
+    def _index_weight_window(self, index_code: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
+        path = self.cache_dir / "index_weight" / f"{index_code}_{start:%Y%m%d}_{end:%Y%m%d}.parquet"
         cached = _read(path)
         if cached is None:
             cached = self._query(
                 "index_weight",
                 index_code=index_code,
                 start_date=start.strftime("%Y%m%d"),
-                end_date=asof.strftime("%Y%m%d"),
+                end_date=end.strftime("%Y%m%d"),
             )
-            _write(cached, path)
-        return select_index_snapshot(cached, asof)
+            _write(cached if cached is not None else pd.DataFrame(), path)
+            time.sleep(self.pause_seconds)
+        if cached is None or cached.empty:
+            return pd.DataFrame()
+        dates = pd.to_datetime(cached["trade_date"], errors="coerce") if "trade_date" in cached.columns else pd.Series(dtype="datetime64[ns]")
+        if len(cached) == 300 and dates.nunique(dropna=True) > 1 and (end - start).days > 7:
+            mid = start + (end - start) / 2
+            left = self._index_weight_window(index_code, start, mid.normalize())
+            right = self._index_weight_window(index_code, mid.normalize() + pd.Timedelta(days=1), end)
+            return pd.concat([left, right], ignore_index=True)
+        return cached
 
     def get_balance_sheets(self, periods: Sequence[str]) -> pd.DataFrame:
         return self._financials(
@@ -239,6 +270,37 @@ class TushareProvider:
             normalize=normalize_factor_indicator,
             columns=FACTOR_INDICATOR_COLUMNS,
         )
+
+    def get_closes(self, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
+        """按交易日缓存全市场未复权收盘价。"""
+        return self._by_trade_date(
+            start,
+            end,
+            folder="close_daily",
+            api="daily",
+            fields="ts_code,trade_date,close",
+            normalize=normalize_close,
+            columns=CLOSE_COLUMNS,
+        )
+
+    def get_adj_factors(self, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
+        """按交易日缓存全市场复权因子。"""
+        return self._by_trade_date(
+            start,
+            end,
+            folder="adj_factor",
+            api="adj_factor",
+            fields="ts_code,trade_date,adj_factor",
+            normalize=normalize_adj_factor,
+            columns=ADJ_COLUMNS,
+        )
+
+    def get_daily_basic_history(self, dates: list[pd.Timestamp]) -> pd.DataFrame:
+        frames = [self._daily_basic_on(pd.Timestamp(day).normalize()) for day in dates]
+        frames = [frame for frame in frames if frame is not None and not frame.empty]
+        if not frames:
+            return pd.DataFrame(columns=DAILY_BASIC_COLUMNS)
+        return pd.concat(frames, ignore_index=True)
 
     def get_daily_basic(self, asof: pd.Timestamp) -> pd.DataFrame:
         """不晚于 asof、且已经有收盘和市值的最近交易日。"""
@@ -420,6 +482,35 @@ class TushareProvider:
             return frame
         dates = pd.to_datetime(frame["trade_date"], errors="coerce")
         return frame.loc[dates.between(start, end)].sort_values("trade_date").reset_index(drop=True)
+
+    def _by_trade_date(
+        self,
+        start: pd.Timestamp,
+        end: pd.Timestamp,
+        *,
+        folder: str,
+        api: str,
+        fields: str,
+        normalize,
+        columns: list[str],
+    ) -> pd.DataFrame:
+        start = pd.Timestamp(start).normalize()
+        end = pd.Timestamp(end).normalize()
+        frames: list[pd.DataFrame] = []
+        dates = self._open_dates(start, end)
+        for index, trade_date in enumerate(dates, start=1):
+            key = pd.Timestamp(trade_date).strftime("%Y%m%d")
+            path = self.cache_dir / folder / f"{key}.parquet"
+            cached = _read(path)
+            if cached is None:
+                raw = self._query(api, trade_date=key, fields=fields)
+                cached = normalize(raw)
+                _write(cached, path)
+                time.sleep(self.pause_seconds)
+            frames.append(cached)
+            if dates and (index % 40 == 0 or index == len(dates)):
+                logger.info("%s 已覆盖 %s/%s", api, index, len(dates))
+        return _concat(frames, columns)
 
     def _financials(
         self,
