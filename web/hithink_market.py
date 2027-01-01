@@ -1,7 +1,6 @@
 """同花顺公开 REST API 的 A 股检索与日线拉取封装，附带本地 Parquet 缓存。
 
-严格沿用上游契约（GET https://fuyao.aicubes.cn，Header X-api-key，HTTP 200 且 code == 0），
-不修改 financial_api/ 目录内的任何源码或调用方式。
+严格沿用上游契约（GET https://fuyao.aicubes.cn，Header X-api-key，HTTP 200 且 code == 0）。
 """
 
 from __future__ import annotations

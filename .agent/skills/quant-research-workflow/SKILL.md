@@ -32,8 +32,8 @@ agent_created: true
 ## quant-lab 本地实现入口
 
 - 本地数据采集：遵循 `.agent/skills/shanxi-securities-tushare/SKILL.md`；不得在本技能中另写 SDK、缓存或令牌读取路径。
-- 本地截面分析：沿用 `core.tushare_provider.TushareProvider`、`strategy.scorer` 等已有链路。
-- 本地组合回测：入口为 `python -m backtest.engine --start YYYYMMDD --end YYYYMMDD`；其参数、假设、交易成本和结果必须从本次实际运行中读取，不从 README 或本技能抄成“实测结果”。
+- 本地取数：沿用 `core.tushare_provider.TushareProvider`。DCF 入口为 `python -m valuation.run`。
+- 本地 ETF 回测核对：入口为 `python -m backtest.etf_rotation_5d_verify`；其参数、假设、交易成本和结果必须从本次实际运行中读取，不从 README 或本技能抄成“实测结果”。
 - `tests/` 中的合成数据只用于验证代码，不得用于声称策略有效。
 
 ## 交付格式

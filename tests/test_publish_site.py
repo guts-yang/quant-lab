@@ -6,59 +6,32 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from backtest.engine import BacktestResult, write_backtest
 from strategy.publish_site import publish_site
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_backtest_bundle_is_readable_by_the_site(tmp_path):
-    result = BacktestResult(
-        pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-31")], "equity": [40000.0]}),
-        pd.DataFrame(columns=["trade_date", "ts_code", "side", "shares", "price", "reason"]),
-        {"cagr": 0.0, "max_drawdown": 0.0, "sharpe": 0.0, "calmar": float("nan")},
-    )
-    destination = write_backtest(result, "20240101", "20240131", tmp_path / "run", capital=40000, top_n=8)
-    summary = json.loads((destination / "summary.json").read_text(encoding="utf-8"))
-    assert summary["start"] == "20240101"
-    assert summary["calmar"] is None
-    assert (destination / "equity.parquet").exists()
-    assert (destination / "trades.parquet").exists()
-
-
 def test_publish_site_copies_results_and_refuses_env(tmp_path):
     source = tmp_path / "research"
-    _research(source / "baseline")
     _valuation(source / "valuation_002594_SZ")
-    book = tmp_path / "fundamental_book.json"
-    book.write_text(
-        json.dumps({"asof": "20261029", "top_n": 8, "ranked": [{"ts_code": "000001.SZ", "rank": 1}], "token": "hidden"}),
-        encoding="utf-8",
-    )
     web = tmp_path / "web"
-    written = publish_site(source, web, [book])
+    written = publish_site(source, web)
 
-    assert (web / "published_research" / "baseline" / "report.md").exists()
-    assert not (web / "published_research" / "baseline" / "diagnostics" / "forward_labels.parquet").exists()
-    research_summary = json.loads((web / "published_research" / "baseline" / "summary.json").read_text(encoding="utf-8"))
-    assert "token" not in research_summary
-    assert (web / "backtests" / "baseline_holdout" / "equity.parquet").exists()
+    published = json.loads((web / "valuations" / "002594.SZ_20261110" / "assumptions.json").read_text(encoding="utf-8"))
+    assert "password" not in published
     assert (web / "valuations" / "002594.SZ_20261110" / "scenarios.parquet").exists()
     assert (web / "valuations" / "002594.SZ_20261110" / "history.parquet").exists()
-    published_book = json.loads((web / "books" / "20261029.json").read_text(encoding="utf-8"))
-    assert "token" not in published_book
-    assert published_book["ranked"][0]["ts_code"] == "000001.SZ"
     assert written
 
-    secret = source / "baseline" / ".env"
+    secret = source / "valuation_002594_SZ" / ".env"
     secret.write_text("SXSC_TUSHARE_TOKEN=secret\n", encoding="utf-8")
     with pytest.raises(RuntimeError, match=".env"):
-        publish_site(source, web, [book])
+        publish_site(source, web)
     assert not (web / ".env").exists()
 
 
 def test_pages_do_not_reference_the_broker_token():
-    for name in ("app.py", "load.py", "labels.py"):
+    for name in ("app.py", "load.py"):
         text = (ROOT / "web" / name).read_text(encoding="utf-8")
         assert "TushareProvider" not in text
         assert "SXSC_TUSHARE_TOKEN" not in text
@@ -68,12 +41,9 @@ def test_pages_do_not_reference_the_broker_token():
 
 def test_loaders_read_published_sections(tmp_path):
     source = tmp_path / "research"
-    _research(source / "baseline")
     _valuation(source / "valuation_002594_SZ")
-    book = tmp_path / "book.json"
-    book.write_text(json.dumps({"asof": "20261029", "top_n": 5, "ranked": []}), encoding="utf-8")
     web = tmp_path / "web"
-    publish_site(source, web, [book])
+    publish_site(source, web)
 
     import importlib.util
     import sys
@@ -84,9 +54,6 @@ def test_loaders_read_published_sections(tmp_path):
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
 
-    research = module.list_research(web / "published_research")
-    assert research[0].summary["decision"] == "continue_validation"
-    assert list(research[0].rank_ic["factor"]) == ["composite"]
     valuations = module.list_valuations(web / "valuations")
     assert valuations[0].code == "002594.SZ"
     assert valuations[0].asof == "20261110"
@@ -95,34 +62,6 @@ def test_loaders_read_published_sections(tmp_path):
     assert valuations[0].assumptions["name"] == "比亚迪"
     assert list(valuations[0].history["close"]) == [90.0]
     _assert_chart_frames(valuations[0])
-    books = module.list_books(web / "books")
-    assert books[0].label == "2026-10-29"
-
-
-def _research(path: Path) -> None:
-    path.mkdir(parents=True)
-    (path / "report.md").write_text("# 研究\n", encoding="utf-8")
-    (path / "summary.json").write_text(
-        json.dumps(
-            {
-                "decision": "continue_validation",
-                "reasons": ["通过"],
-                "token": "hidden",
-                "config": {
-                    "holdout": {"start": "20240101", "end": "20241231"},
-                    "scenario": {"capital": 40000, "top_n": 8},
-                },
-                "known_gaps": ["价格收益不含分红复权。"],
-            }
-        ),
-        encoding="utf-8",
-    )
-    diagnostics = path / "diagnostics"
-    diagnostics.mkdir()
-    pd.DataFrame({"factor": ["composite"], "rank_ic": [0.2]}).to_parquet(diagnostics / "rank_ic_summary.parquet", index=False)
-    pd.DataFrame({"factor": ["composite"], "rank_ic": [0.2]}).to_parquet(diagnostics / "forward_labels.parquet", index=False)
-    pd.DataFrame({"name": ["cost"], "cagr": [0.01]}).to_parquet(path / "stress.parquet", index=False)
-    _period(path, "holdout")
 
 
 def _valuation(path: Path) -> None:
@@ -771,19 +710,3 @@ def test_valuation_ranking_filters_by_industry_and_renumbers():
     assert module.valuation_ranking([missing]).empty
 
 
-def _period(path: Path, name: str) -> None:
-    walk = path / "walkforward" / name
-    walk.mkdir(parents=True)
-    pd.DataFrame(
-        {
-            "period": [name],
-            "strategy_cagr": [0.05],
-            "strategy_max_drawdown": [-0.1],
-            "strategy_sharpe": [0.4],
-            "strategy_calmar": [0.5],
-        }
-    ).to_parquet(path / "walkforward" / "summary.parquet", index=False)
-    pd.DataFrame({"trade_date": [pd.Timestamp("2024-12-31")], "equity": [100.0]}).to_parquet(walk / "strategy_equity.parquet", index=False)
-    pd.DataFrame({"trade_date": [pd.Timestamp("2024-12-31")], "ts_code": ["000001.SZ"], "side": ["buy"], "shares": [100]}).to_parquet(
-        walk / "trades.parquet", index=False
-    )

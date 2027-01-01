@@ -1,11 +1,10 @@
-"""PulseN 数据接入抽象层：直接复用仓库 financial_api (fuyao_client) 真实行情。
+"""PulseN 数据接入抽象层：复用仓库内精简后的同花顺客户端。
 
 遵循规范：
 1. 业务层只依赖 MarketDataProvider / TradeProvider 协议，不耦合具体 SDK 细节。
 2. 密钥仅从环境变量 / 根 .env / 同花顺用户凭据文件读取，绝不硬编码或打印。
-3. 不修改 financial_api/ 内任何文件。
-4. 数据源不可用时明确返回 OFFLINE / DELAYED 状态，绝不伪造或降级为 Mock 行情。
-5. 第一版禁止自动下单（AUTO_TRADING_ENABLED = False）。
+3. 数据源不可用时明确返回 OFFLINE / DELAYED 状态，绝不伪造或降级为 Mock 行情。
+4. 第一版禁止自动下单（AUTO_TRADING_ENABLED = False）。
 """
 
 from __future__ import annotations
@@ -135,12 +134,8 @@ def has_fuyao_credentials() -> bool:
     if _ensure_fuyao_env():
         return True
     try:
-        for path in (str(FINANCIAL_API_PYTHON),):
-            if path not in sys.path:
-                sys.path.insert(0, path)
-        from marketdb.credentials import resolve_endpoint_key  # type: ignore[import-not-found]
-
-        return bool(resolve_endpoint_key("https://fuyao.aicubes.cn"))
+        client = _load_fuyao_client()
+        return bool(client.resolve_api_key())
     except Exception:
         return False
 

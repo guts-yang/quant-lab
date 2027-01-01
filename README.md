@@ -1,6 +1,6 @@
 # quant-lab
 
-A 股研究记录。从 T-1 数据取出截面，完成排雷、打分、回测和 DCF 估值，并可以把排名清单交给 PTrade。另有创业板 / 纳指 ETF 的 14:50 动量轮动。研究进程不下单。
+A 股研究记录。研究页展示 ETF 轮动、DCF估值、缠论分型与价格结构、PulseN 和 Fama-French 五因子模型。研究进程不下单。
 
 在线阅读：[DCF 估值学习手册](https://guts-yang.github.io/quant-lab/dcf/)
 
@@ -18,28 +18,29 @@ A 股研究记录。从 T-1 数据取出截面，完成排雷、打分、回测�
 python -m valuation.run --code 600941.SH --asof YYYYMMDD
 ```
 
-## 研究流程
+## 研究页
 
-- **取数。** `sxsc_tushare` 读取山西证券网关的 T-1 历史，结果缓存在 `data/cache/`。Token 用 `SXSC_TUSHARE_TOKEN`，本机 `env=prd`，只放 `.env`。公开版 token 不能打这个网关。
-- **排雷。** 财务数字按实际公告日进入股票池：优先 `f_ann_date`，否则 `ann_date`。去掉上市未满 180 天、已退市、ST、名称含「退」、全天停牌、成交不足、没有可用资产负债表、净资产不为正、商誉过高、负债率过高、最近年报扣非为负的股票。名称用截面日的 `namechange`。
-- **打分。** 只在排雷后的股票里做截面百分位。质量 40%（扣非 ROE、ROIC、毛利率波动），价值 30%（扣非利润 / 总市值、净资产 / 总市值、股息率），成长 30%（单季扣非同比、单季营收同比、披露后开盘跳空）。毛利率波动越低越好。默认取出综合分最高的 5–8 只。
-- **回测。** 月末调仓，跌出前 15 名卖出。日频使用 8% 硬止损和 2 倍 ATR 移动止损。沪深 300 跌破 20 日或 60 日均线时总仓位降到 50%，两条都跌破降到 30%。初始资金 4 万元，计入卖出印花税、最低 5 元佣金和买卖滑点。
-- **展示。** Streamlit 研究页只读已发布文件，标签是 ETF 轮动、DCF估值、缠论分型与价格结构、PulseN、Fama-French 五因子模型。DCF估值用中国移动已发布案例讲解；基准情景缺起始增速时每股价值留空。缠论分型与价格结构看一只股票的日线分型、笔、中枢和已确认买卖点。「Fama-French 五因子模型」只展示已计算和已标注来源的格子，缺数留空。五因子怎么看一家公司或一个行业，见 [Fama-French 说明](docs/valuation/fama_french.md)。五家公司的逐步拆解见 [五因子案例](docs/valuation/fama_french_cases.md)。
-- **ETF 轮动。** 每个交易日 14:50 比较创业板 ETF（159915.SZ）、纳指 ETF（513100.SS）和上证指数近 21 个交易日涨幅。创业板或纳指严格领先且涨幅大于 0.1% 时满仓对应 ETF，否则空仓。`etf_momentum_rotation_5d.py` 每 5 个交易日才允许开仓或互换，转空仓仍当天执行。规则在 [策略说明](docs/ptrade/strategy/etf_momentum_rotation.md)。
+Streamlit 入口是 `web/app.py`。标签是 ETF 轮动、DCF估值、缠论分型与价格结构、PulseN、Fama-French 五因子模型。
+
+- **ETF 轮动。** 页面读取 `web/backtests/etf_rotation/` 里已发布的回测。每个交易日 14:50 比较创业板 ETF（159915.SZ）、纳指 ETF（513100.SS）和上证指数近 21 个交易日涨幅。创业板或纳指严格领先且涨幅大于 0.1% 时满仓对应 ETF，否则空仓。`etf_momentum_rotation_5d.py` 每 5 个交易日才允许开仓或互换，转空仓仍当天执行。规则在 [策略说明](docs/ptrade/strategy/etf_momentum_rotation.md)。
+- **DCF估值。** 用中国移动已发布案例讲解。基准情景缺起始增速时每股价值留空。
+- **缠论分型与价格结构。** 看一只股票的日线分型、笔、中枢和已确认买卖点。行情来自同花顺公开接口。
+- **PulseN。** 看一只股票的 N 结构和涨跌停情绪。行情来自仓库内精简后的同花顺客户端。
+- **Fama-French 五因子模型。** 只展示已计算和已标注来源的格子，缺数留空。说明见 [Fama-French 说明](docs/valuation/fama_french.md)。五家公司的逐步拆解见 [五因子案例](docs/valuation/fama_french_cases.md)。
+
+## 数据来源
+
+- **山西证券 Tushare。** DCF、五因子和 ETF 回测重建走 `sxsc_tushare`。Token 用 `SXSC_TUSHARE_TOKEN`，本机 `env=prd`，只放 `.env`。财务数字按实际公告日进入计算：优先 `f_ann_date`，否则 `ann_date`。
+- **同花顺公开接口。** 缠论分型页直接请求标的检索和 A 股日线。PulseN 只调用标的检索、A 股快照、A 股日线、指数快照、指数日线、涨停统计和跌停池。Key 用 `HITHINK_FINANCE_API_KEY`。说明见 [同花顺公开接口](docs/financial_api/overview.md)。
 - **账户费用。** [config/account.yaml](config/account.yaml) 按账户名记下山西证券、平安证券的本金和佣金。`rate` 留空时按公示上限收费。
-- **交给 PTrade。** `export_book.py` 写出排名清单。`fundamental_low_turnover.py` 做整手调仓和止损；`hs300_tenths_ladder.py` 只交易沪深 300 ETF（510300.SS）。两只 ETF 轮动脚本频率选分钟。终端手册在 [`docs/ptrade/`](docs/ptrade/)。
-- **同花顺公开数据。** [`financial_api/`](financial_api/) 是同花顺金融数据服务（`fuyao.aicubes.cn`）的浅克隆，来源是 [Hithink-Tech-Org/Financial-API](https://github.com/Hithink-Tech-Org/Financial-API)。它提供 A 股行情、财报、估值、特色数据、指数、基金、期货期权、港股新股、资讯，以及全市场日 K 的 Parquet 导出。Key 用 `HITHINK_FINANCE_API_KEY`。现有山西证券取数链路保持不变。能力、实测和接入位置见 [同花顺 Financial-API](docs/financial_api/overview.md)。
 
 ## 命令
 
 ```bash
 pip install -e ".[dev,web]"
-python -m core.universe --asof YYYYMMDD
-python -m strategy.scorer --asof YYYYMMDD --top 8
-python -m strategy.publish --asof YYYYMMDD --top 8
-python -m backtest.engine --start YYYYMMDD --end YYYYMMDD
 python -m valuation.run --code 600941.SH --asof YYYYMMDD
-python -m ptrade.export_book --asof YYYYMMDD --top 8 --out fundamental_book.json
+python scripts/build_ff_hs300.py
+python scripts/build_factor_cases.py
 python -m backtest.etf_rotation_5d_verify --account 山西证券
 python scripts/probe_financial_api.py
 streamlit run web/app.py
@@ -47,4 +48,4 @@ streamlit run web/app.py
 
 Cloud 入口是 `web/app.py`，依赖用 `requirements.txt`，不配置 Secrets。`pytest` 使用合成数据，不访问网络。
 
-上海代码在研究侧是 `.SH`，进 PTrade 后改成 `.SS`。日线 `handle_data` 在盘后触发，实盘委托可能到下一交易日才成交。
+上海代码在研究侧是 `.SH`，进 PTrade 后改成 `.SS`。两只 ETF 轮动脚本频率选分钟。日线策略在盘后触发时，实盘委托可能到下一交易日才成交。
